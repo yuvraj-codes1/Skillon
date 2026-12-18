@@ -48,13 +48,13 @@ Download and extract the source or clone the repository. Open a terminal in the 
 node build.cjs
 ```
 
-The build writes the site to `dist/`. A preview without production settings disables search indexing. To run the site with its API routes locally, use the Vercel CLI and follow its project setup prompts.
+The build writes the site to `dist/`. A preview without production settings disables search indexing. To run the site locally, use the Vercel CLI and follow its project setup prompts.
 
 ```sh
 npx vercel dev
 ```
 
-Open the URL printed by the CLI. GitHub login, shared community data and scheduled refreshes require service configuration.
+Open the URL printed by the CLI. GitHub login, shared community data and scheduled refreshes require the separate backend.
 
 ## Deploy on Vercel
 
@@ -62,32 +62,27 @@ For an existing Vercel site, open **Project Settings → Git** and connect the G
 
 1. Import the GitHub repository into Vercel. Select **Other** as the framework preset and use the directory containing `vercel.json` as the project root.
 2. Keep the build command `node build.cjs` and output directory `dist`.
-3. Configure the variables below in Vercel. Use your own OAuth app and keep all secrets out of Git and the public folder.
-4. Deploy, verify the contact email and sign-in flow, and check the feed at `/api/feed`. Confirm the four scheduled jobs in Vercel.
+3. Configure the variables below in Vercel. Store server credentials exclusively in the private backend project.
+4. Deploy, verify the contact email and sign-in flow, and check the feed at `/api/feed`. Confirm the four scheduled jobs on the backend project.
 
 | Purpose | Environment variables |
 | --- | --- |
 | Public site and email contact | `SITE_URL`, `SITE_OPERATOR`, `PRIVACY_EMAIL` |
 | Optional data source override | `DISCOVERY_REPO` set to `owner/repository` |
-| GitHub sign-in | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` |
-| Upstash Redis for community data and the feed | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` |
-| Scheduled updates | `CRON_SECRET` |
-| Optional higher GitHub API quota | `GITHUB_REPO_TOKEN` |
 | Optional analytics and search verification | `GA_MEASUREMENT_ID`, `GOOGLE_SITE_VERIFICATION` |
 
-Set the OAuth callback to `https://your-domain.example/api/community?action=callback` using your actual domain. The contact page opens the visitor’s email app and offers a copyable address.
+The primary domain serves the backend and routes other requests to this static frontend. The contact page opens the visitor’s email app and offers a copyable address.
 
-Read the [setup guide](SETUP.md) for credentials and service limits. Review the [production checklist](LAUNCH.md) and adapt the privacy and DPDP notices to your practices before launching.
+Read the [setup guide](SETUP.md) for deployment and service limits. Review the [production checklist](LAUNCH.md) and adapt the privacy and DPDP notices to your practices before launching.
 
 ## Project structure
 
 | Path | Contents |
 | --- | --- |
 | [public/](public/) | Browser UI, Studio, catalog, search vectors and desktop helper archive |
-| [api/](api/) | GitHub authentication, community features, category pages and scheduled updates |
-| [lib/](lib/) | Shared rendering, feed processing, data storage and notices |
+| [lib/](lib/) | Page rendering, topic definitions and notices |
 | [build.cjs](build.cjs) | Static page and search metadata generation |
-| [vercel.json](vercel.json) | Routes, headers, redirects and schedules |
+| [vercel.json](vercel.json) | Static routes, headers and redirects |
 
 ## Contribute
 

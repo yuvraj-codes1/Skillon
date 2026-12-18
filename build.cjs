@@ -1,9 +1,6 @@
 'use strict'
 const fs=require('node:fs')
-const {checkRoutes,checkFiles}=require('./scripts/check-api.cjs')
-checkRoutes()
-checkFiles(['api','lib','public'])
-const {head,base,publicSite,topics,footer,directory,page}=require('./lib/site.cjs')
+const {head,topicPage,base,publicSite,topics,footer,directory,page}=require('./lib/site.cjs')
 const {privacy,dpdp,contactPage}=require('./lib/notices.cjs')
 const out='dist/'
 fs.cpSync('public',out,{recursive:true})
@@ -44,11 +41,13 @@ const paths=['/',...pages.filter(x=>!x[4]).map(x=>'/'+x[0]),...topics.map(t=>t.p
 save('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+paths.map(p=>'<url><loc>'+base+p+'</loc></url>').join('\n')+'\n</urlset>')
 save('robots.txt','User-agent: *\nAllow: /\nDisallow: /api/\n'+(publicSite?'Sitemap: '+base+'/sitemap.xml\n':''))
 if(!publicSite)console.warn('Preview mode: indexing disabled. Configure SITE_URL, SITE_OPERATOR and PRIVACY_EMAIL in production.')
-console.log('Rendered',pages.length+1,'pages and',topics.length,'server-rendered category routes')
+console.log('Rendered',pages.length+1,'pages and',topics.length,'static category routes')
 const owner=process.env.VERCEL_GIT_REPO_OWNER,project=process.env.VERCEL_GIT_REPO_SLUG
 const repository=process.env.DISCOVERY_REPO||(owner&&project?owner+'/'+project:'')
 if(/^[\w-]+\/[\w.-]+$/.test(repository)){
  save('index.html',html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="skillon-archive" content="'+repository+'">'))
 }
 
-checkFiles(['dist'])
+fs.mkdirSync(out+'categories',{recursive:true})
+for(const topic of topics)save(topic.path.slice(1)+'.html',topicPage(topic))
+

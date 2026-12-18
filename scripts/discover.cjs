@@ -1,7 +1,7 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path')
 const {day,index,quality,candidate,growth}=require('../public/discovery')
-const {topics}=require('../lib/feed.cjs')
+const {topics}=require('../lib/topics.cjs')
 const {resourceCategories}=require('../public/categories')
 const base=require('../public/catalog.json').rows
 const now=Date.now(),today=Math.floor(now/day)

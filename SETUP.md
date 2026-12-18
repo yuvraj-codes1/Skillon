@@ -1,19 +1,10 @@
-# Skillon for Vercel
+# Skillon web frontend
 
-This folder is the complete deployable project. Import the folder containing vercel.json, api, lib and public. Uploading public alone omits login, community features and schedules. No desktop model, pairing code, user installation history, OAuth secret or database token is included.
+Deploy the public main branch to the frontend project. Use node build.cjs with dist as the output folder. The primary domain belongs to a separate Vercel project that serves the API and forwards site requests to this frontend. Keep deployment protection on non-production builds. Only enter public settings from [README.md](README.md) on the frontend.
 
 ## Owner setup
 
-Follow [Automatic discovery](DISCOVERY.md) to enable the free public GitHub Actions crawler. Its persistent archive runs independently of the four Redis-backed Vercel jobs below.
-
-1. Import this folder into Vercel using Other as the framework preset. Keep the included vercel.json. The output directory is dist. Keep the configured node build.cjs build command. No npm install is required. See LAUNCH.md for the production domain, operator, privacy, email and Google settings. Alternatively run npx vercel --prod from this directory. Use a production domain you control.
-2. Create an Upstash Redis database using the Vercel Marketplace integration or Upstash console. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN to Vercel Environment Variables. KV_REST_API_URL and KV_REST_API_TOKEN are also supported. Use the read/write REST token. Do not use a read-only token.
-3. Under GitHub Settings → Developer settings → OAuth Apps, configure the app for your production domain. Homepage URL is https://YOUR-DOMAIN and Authorization callback URL is https://YOUR-DOMAIN/api/community?action=callback. Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel. Both settings are required for sign-in. The client secret belongs only in Vercel. This web login uses OAuth authorization code flow with PKCE and an HTTP-only session cookie. No device flow setting is needed.
-4. Generate a private CRON_SECRET with node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" and set it in Vercel. A server-only GITHUB_REPO_TOKEN with public repository read access is recommended for larger API quotas. No write access is needed. Without a token, requests run more slowly and may be rate limited.
-5. Redeploy to Production after changing environment variables. Confirm the four /api/refresh jobs appear under Cron Jobs. They run daily in separate windows at 01, 06, 11 and 16 UTC. Each covers a quarter of the 67 category searches, rotating between two topics on alternate days. Use Run in Vercel to initialize each job early. Inspect function logs for failures. The next successful scan updates previously cached results. A failed request leaves the last successful batch available.
-6. Open /api/feed to check the number of recently scanned categories. Test sign-in and rating in one browser and verify the average in another. Use the same production domain throughout. Preview URLs have separate cookies and are unsuitable for testing OAuth without a matching app configuration.
-
-Public discovery combines a shipped snapshot with the latest two topic batches for each category, deduplicating by GitHub ID and repository name. A visible directory checks for a new version every minute. Manual searches and new discoveries in the browser stay in that browser. Saved lists, preferences and unsigned ratings are private to the browser. Signed ratings, public stacks and follows use Redis. Visitors can see the username and contents of published stacks.
+See [automatic discovery](DISCOVERY.md) for scheduled catalog updates. Frontend deployments work independently of daily scans. A standalone copy supports local search, Studio, and public downloads. Login, ratings, follows, shared stacks and the supplemental Redis feed require the private backend. Use the primary domain to test the integrated site.
 
 ## Visitors
 

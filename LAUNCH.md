@@ -1,6 +1,6 @@
 # Skillon production checklist
 
-Deploy the whole Skillon-Vercel project. The build command is node build.cjs and the Output Directory is dist. Clear old Vercel dashboard overrides that publish public directly. The public folder is source material. Keep api and lib alongside it. No npm install is needed for the site. Do not upload API keys, Redis tokens or a TLS private key into public.
+Deploy the whole Skillon-Vercel project. The build command is node build.cjs and the Output Directory is dist. Clear old Vercel dashboard overrides that publish public directly. The public folder is source material. Keep lib and scripts alongside it. No npm install is needed for the site. Do not upload API keys, Redis tokens or a TLS private key into public.
 
 Check that [daily discovery](DISCOVERY.md) runs on the default branch and that the website can load the public data branch.
 
@@ -16,7 +16,7 @@ Until the operator, contact email and HTTPS origin are available the build reque
 
 ## 2. Enable services
 
-- Keep GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, CRON_SECRET, UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN as described in README.md. GITHUB_REPO_TOKEN is optional. Limit access to secrets and rotate exposed credentials.
+- Keep OAuth, Redis and cron credentials exclusively on the backend project.
 - Open /contact and confirm Contact us opens a draft addressed to PRIVACY_EMAIL. Test Copy email for webmail users. No email API key or sending domain is required.
 - Set GOOGLE_SITE_VERIFICATION to only the content value of a Google Search Console URL-prefix verification tag, or use DNS verification for a Domain property. Verify ownership, then submit /sitemap.xml. Inspect the home page and a few category URLs, including mobile render, and request indexing. Do not submit preview URLs.
 - Optional GA4 uses GA_MEASUREMENT_ID, for example G- followed by the real measurement ID. Leave it empty for no analytics. Disable enhanced measurement, form interactions, advertising signals and user-provided data collection in the property. Set the retention period and document it. Test that there are no Google requests before accepting, after declining, or after withdrawing and reloading. Analytics is excluded from /contact.

@@ -86,38 +86,10 @@
       ]
     }
   ],
-  "crons": [
-    {
-      "path": "/api/refresh/0",
-      "schedule": "0 1 * * *"
-    },
-    {
-      "path": "/api/refresh/1",
-      "schedule": "0 6 * * *"
-    },
-    {
-      "path": "/api/refresh/2",
-      "schedule": "0 11 * * *"
-    },
-    {
-      "path": "/api/refresh/3",
-      "schedule": "0 16 * * *"
-    }
-  ],
-  "functions": {
-    "api/refresh/*.js": {
-      "maxDuration": 300
-    }
-  },
   "buildCommand": "node build.cjs",
   "cleanUrls": true,
   "trailingSlash": false,
-  "rewrites": [
-    {
-      "source": "/categories/:slug",
-      "destination": "/api/topic?slug=:slug"
-    }
-  ],
+  "rewrites": [],
   "redirects": [
     {
       "source": "/home",

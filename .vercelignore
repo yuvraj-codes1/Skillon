@@ -2,3 +2,8 @@ dist/
 node_modules/
 .env*
 
+api/
+lib/store.js
+lib/feed.cjs
+scripts/api.test.cjs
+scripts/check-api.cjs

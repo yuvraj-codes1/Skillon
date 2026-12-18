@@ -3,7 +3,7 @@
  const ga=document.currentScript.dataset.ga,preference='skillon.analytics.v1'
  const dialog=document.createElement('dialog')
  dialog.id='privacyOptions'
- dialog.innerHTML='<h2>Privacy choices</h2><p>Essential storage keeps preferences, saved lists and sign-in working.</p>'+(ga?'<p>Allow Google Analytics to count page views and collect browser and device information? Choose Allow only if you are at least 18. You can change this later.</p><button data-consent="no">Decline</button> <button data-consent="yes">Allow analytics</button>':'<p>Optional analytics is off on this site.</p>')+'<p><a href="/privacy">Read the privacy policy</a> · <a href="/dpdp">India DPDP notice</a></p><button id="eraseLocal">Clear local Skillon data</button> <button id="closePrivacy">Close</button>'
+ dialog.innerHTML='<h2>Privacy choices</h2><p>Essential storage keeps preferences, saved lists and sign-in working.</p>'+(ga?'<p>Allow Google Analytics to count page views and collect browser and device information? Choose Allow only if you are at least 18. You can change this later.</p><button data-consent="no">Decline</button> <button data-consent="yes">Allow analytics</button>':'<p>Optional analytics is off on this site.</p>')+'<p><a href="/privacy">Read the privacy policy</a> · <a href="/dpdp">India DPDP notice</a> · <a href="/contact?topic=delete">Request account deletion</a></p><button id="eraseLocal">Clear local Skillon data</button> <button id="closePrivacy">Close</button>'
  document.body.append(dialog)
  $id('choices').onclick=()=>dialog.showModal()
  $id('closePrivacy').onclick=()=>dialog.close()
@@ -51,8 +51,20 @@
  if(link){
  const address=$id('supportEmail').textContent
  const topic=new URLSearchParams(location.search).get('topic')
- const subjects=new Map([['privacy','Privacy request'],['grievance','Grievance'],['listing','Listing correction']])
+ const subjects=new Map([['privacy','Privacy request'],['grievance','Grievance'],['listing','Listing correction'],['delete','Account deletion request']])
  if(subjects.has(topic))link.href='mailto:'+address+'?subject='+encodeURIComponent('Skillon - '+subjects.get(topic))
+ if(topic==='delete'){
+  const title=document.querySelector('h1')
+  title.textContent='Request account deletion'
+  const info=document.createElement('p')
+  info.textContent='Send a request to delete your Skillon ratings, follows, published stacks and active sessions. Include your GitHub username only. We may ask you to verify account ownership. This does not delete your GitHub account. Never send passwords, codes or tokens.'
+  title.after(info)
+  link.textContent='Open deletion request in email'
+  link.href+='&body='+encodeURIComponent('Please delete my Skillon account data. My GitHub username is @')
+  const reminder=document.createElement('p')
+  reminder.textContent='Send the draft to submit your request. If you use webmail, copy the address and use the subject Skillon account deletion. To remove saved items on this device, open Privacy choices and clear local data.'
+  link.parentNode.after(reminder)
+ }
  const button=$id('copyEmail')
  button.hidden=false
  button.onclick=async()=>{

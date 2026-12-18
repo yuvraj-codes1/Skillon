@@ -51,6 +51,7 @@ $('pairNow').onclick=async()=>{
 }
 async function installToPC(d,agent){
  if(!pairedKey){showPair(d);throw Error('Pair your PC to install.')}
+ if(!await skillDownloads.check(d))throw Error('Installation cancelled or package could not be checked.')
  const {repo,key,rev,prefix,slug,t}=d
  const result=await bridge({op:'install',agent,item:{repo,key,rev,prefix,slug,t}})
  ;(folders[agent]??=[]).push(slug)

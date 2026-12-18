@@ -51,7 +51,7 @@ const skillDownloads=(()=>{
  function safe(path){
   return path.length<=500&&path.split('/').every(x=>x&&!/[. ]$|[\x00-\x1f\\:*?"<>|]|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(x))
  }
- async function download(items,button,markdown=false){
+ async function download(items,button,markdown=false,install=false){
   const label=button.textContent
   const status=button.closest('dialog')?.querySelector('[role=status]')||($('studio').hidden?$('notice'):$('message'))
   button.disabled=true
@@ -103,6 +103,11 @@ const skillDownloads=(()=>{
     }
    }
    await Promise.all(Array.from({length:Math.min(5,jobs.length)},worker))
+   if(!skillSafety.accept(jobs,install?'Install':'Download')){
+    status.textContent='Cancelled after safety review.'
+    return false
+   }
+   if(install)return true
    const name=markdown?'SKILL.md':items.length===1?items[0].slug+'.zip':'Skillon-stack.zip'
    save(markdown?new Blob([jobs[0].bytes],{type:'text/markdown'}):archive(jobs),name)
    status.textContent='Download requested · '+name
@@ -110,7 +115,7 @@ const skillDownloads=(()=>{
    const reason=ctrl.signal.aborted?'Download timed out.':e.message
    ctrl.abort()
    status.textContent=reason+(markdown?'':' Try SKILL.md only in View skill.')
-   if(!markdown&&items.length===1&&items[0]){
+   if(!install&&!markdown&&items.length===1&&items[0]){
     const fallback=document.createElement('button')
     fallback.textContent='Download SKILL.md only'
     fallback.onclick=()=>download(items,fallback,true)
@@ -122,7 +127,7 @@ const skillDownloads=(()=>{
    button.textContent=label
   }
  }
- return {download}
+ return {download,check:async d=>download([d],document.createElement('button'),false,true)}
 })()
 
 // Hand the default branch archive to the browser's download manager. Keeping

@@ -764,6 +764,7 @@ action('check',async i=>{
 action('checkAll',async()=>{const n=epoch;for(const [i,d] of reports.entries()){if(n!==epoch)break;if(d.repo&&d.repo!=='Local draft')await actions.check(i)}})
 for(const op of ['update','rollback'])action(op,async i=>{
  const c=checks.get(+i)
+ if(op==='update'&&c&&!skillSafety.accept([{path:'changes.txt',bytes:new TextEncoder().encode(c.added.join('\n'))},...c.changes.map(path=>({path,bytes:new Uint8Array()}))],'Update'))return
  await apiCall(op,{slug:reports[i].slug,rev:c?.rev,old:c?.old})
  await actions.diagnose();note(op==='update'?'Updated. A backup is available.':'Previous version restored.')
 })
@@ -891,6 +892,10 @@ $('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault()
 let interests=local('interests',[])
 if(!Array.isArray(interests))interests=[]
 const panel=$('forYou')
+$('personalPicks').addEventListener('click',e=>{
+ const b=e.target.closest('button[data-pick]')
+ if(b)openItem(Number(b.dataset.pick))
+})
 const editor=$('interests')
 $('chooseTopics').onclick=()=>{
  $('interestList').innerHTML=topicGroups.map(([title,ids])=>'<fieldset><legend>'+esc(title)+'</legend>'+ids.map(i=>'<label><input type="checkbox" value="'+i+'" '+(interests.includes(i)?'checked':'')+'>'+esc(categories[i])+'</label>').join('')+'</fieldset>').join('')
@@ -930,7 +935,7 @@ function personalize(rows){
  if(picks.includes(x)||sources.has(x.d.repo)||(varied&&used.has(x.id)))continue
  picks.push(x);sources.add(x.d.repo);used.add(x.id)
  }
- $('personalPicks').innerHTML=picks.map(({d,id})=>'<button onclick="openItem('+data.indexOf(d)+')"><small>'+esc(reasons.get(id))+' · '+esc(categories[id])+'</small><b>'+esc(d.name)+'</b><small>'+esc(d.t===1?'Skill':'Repository')+' · '+esc(d.repo)+'</small></button>').join('')||'<div class="minor">Choose topics to get suggestions here. Saved resources and skills installed for '+esc(agent())+' also guide your picks.</div>'
+ $('personalPicks').innerHTML=picks.map(({d,id})=>'<button data-pick="'+data.indexOf(d)+'"><small>'+esc(reasons.get(id))+' · '+esc(categories[id])+'</small><b>'+esc(d.name)+'</b><small>'+esc(d.t===1?'Skill':'Repository')+' · '+esc(d.repo)+'</small></button>').join('')||'<div class="minor">Choose topics to get suggestions here. Saved resources and skills installed for '+esc(agent())+' also guide your picks.</div>'
  $('chooseTopics').textContent=interests.length?'Edit interests ('+interests.length+')':'Choose interests'
 }
 window.personalize=personalize

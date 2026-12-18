@@ -34,7 +34,14 @@ const html=fs.readFileSync('public/index.html','utf8')
  if(key){const index=data.findIndex(d=>d.key===key);if(index>=0)openItem(index)}
  }
  let feedVersion=0`)
-save('index.html',html)
+let asset=0
+const secured=html.replace(/<script>([\s\S]*?)<\/script>/g,(_,source)=>{
+ const name='app-'+(++asset)+'.js'
+ save(name,source)
+ return '<script src="/'+name+'"></script>'
+})
+if(asset!==2||/\son\w+="/.test(secured))throw Error('Unexpected inline script or handler')
+save('index.html',secured)
 save('studio.js',fs.readFileSync('public/studio.js','utf8').replace("local('autoGithub',true)","local('autoGithubConsentV1',false)").replace("keep('autoGithub',autoGithub)","keep('autoGithubConsentV1',autoGithub)").replaceAll('<h1>','<h2 class="studioHeading">').replaceAll('</h1>','</h2>'))
 fs.appendFileSync(out+'studio.css','\n#panel .studioHeading{font-size:clamp(30px,4vw,48px);margin:0 0 12px;line-height:1.12;letter-spacing:-1.3px}\n')
 const paths=['/',...pages.filter(x=>!x[4]).map(x=>'/'+x[0]),...topics.map(t=>t.path)]
@@ -45,7 +52,7 @@ console.log('Rendered',pages.length+1,'pages and',topics.length,'static category
 const owner=process.env.VERCEL_GIT_REPO_OWNER,project=process.env.VERCEL_GIT_REPO_SLUG
 const repository=process.env.DISCOVERY_REPO||(owner&&project?owner+'/'+project:'')
 if(/^[\w-]+\/[\w.-]+$/.test(repository)){
- save('index.html',html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="skillon-archive" content="'+repository+'">'))
+ save('index.html',secured.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="skillon-archive" content="'+repository+'">'))
 }
 
 fs.mkdirSync(out+'categories',{recursive:true})

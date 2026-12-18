@@ -1,5 +1,8 @@
 'use strict'
 const fs=require('node:fs')
+const {checkRoutes,checkFiles}=require('./scripts/check-api.cjs')
+checkRoutes()
+checkFiles(['api','lib','public'])
 const {head,base,publicSite,topics,footer,directory,page}=require('./lib/site.cjs')
 const {privacy,dpdp,contactPage}=require('./lib/notices.cjs')
 const out='dist/'
@@ -47,3 +50,5 @@ const repository=process.env.DISCOVERY_REPO||(owner&&project?owner+'/'+project:'
 if(/^[\w-]+\/[\w.-]+$/.test(repository)){
  save('index.html',html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="skillon-archive" content="'+repository+'">'))
 }
+
+checkFiles(['dist'])

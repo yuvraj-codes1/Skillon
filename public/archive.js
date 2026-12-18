@@ -2,18 +2,39 @@
 const Archive=(()=>{
  let snapshot
  const source=document.querySelector('meta[name="skillon-archive"]')?.content
+ let pending,checked=0
+ async function read(url,remote){
+  try{
+   const r=await fetch(url,{signal:AbortSignal.timeout(remote?90000:20000),credentials:'omit'})
+   if(!r.ok)return
+   const s=await r.json()
+   if(!Array.isArray(s.rows)||!Number.isFinite(s.stats?.at))return
+   if(!snapshot||snapshot.stats.at<s.stats.at||remote&&snapshot.stats.at===s.stats.at)
+    snapshot={...s,remote}
+  }catch{/* Keep the last usable snapshot while offline. */}
+ }
+ // Render the bundled catalog promptly, but keep the remote fetch alive.
+ // A late result triggers one refresh after the first render finishes.
  async function load(){
-  for(const url of [source&&'https://raw.githubusercontent.com/'+source+'/skillon-data/catalog-extra.json','/catalog-extra.json'].filter(Boolean)){
-   try{
-    const r=await fetch(url,{signal:AbortSignal.timeout(6500),credentials:'omit'})
-    if(!r.ok)continue
-    const s=await r.json()
-    if(!Array.isArray(s.rows)||!s.stats?.at)continue
-    if(!snapshot||snapshot.stats.at<=s.stats.at)snapshot={...s,remote:url.startsWith('https')}
-    break
-   }catch{}
+  if(source&&!pending&&Date.now()-checked>60000){
+   pending=read('https://raw.githubusercontent.com/'+source+'/skillon-data/catalog-extra.json',true)
+    .finally(()=>{checked=Date.now();pending=null})
   }
-  return snapshot||{rows:[]}
+  if(!snapshot){
+   const local=read('/catalog-extra.json',false)
+   if(pending)await Promise.race([local,pending])
+   if(!snapshot)await local
+  }
+  const current=snapshot
+  if(pending){
+   const task=pending
+   task.then(function refresh(){
+    if(!snapshot?.remote||snapshot===current||current?.remote&&snapshot.stats.at===current.stats.at)return
+    if($('sync').disabled||document.querySelector('dialog[open]'))return setTimeout(refresh,500)
+    sync()
+   })
+  }
+  return current||{rows:[]}
  }
  function combine(rows,extra){
   const add=Discovery.index(rows),result=rows.slice()

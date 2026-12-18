@@ -7,3 +7,10 @@ dist/
 *.log
 .DS_Store
 archive/
+# Server-only files are maintained in the private backend repository.
+/api/
+/lib/store.js
+/lib/feed.cjs
+/scripts/api.test.cjs
+/scripts/community.test.cjs
+/scripts/check-api.cjs

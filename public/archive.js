@@ -56,10 +56,15 @@ const Archive=(()=>{
   const counts=new Map()
   for(const d of rows)if(d.t===2)for(const t of d.topics||[])counts.set(t,(counts.get(t)||0)+1)
   const list=$('emerging')
-  list.replaceChildren()
-  const fragment=document.createDocumentFragment()
-  for(const [topic,n] of [...counts].filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])))fragment.append(new Option(n+' repositories',topic))
-  list.append(fragment)
+  const topics=[...counts].filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+  const suggest=()=>{
+   const q=$('tagFilter').value.trim().toLowerCase()
+   const matches=q?topics.filter(([topic])=>topic.includes(q)):topics
+   list.replaceChildren(...matches.slice(0,60).map(([topic,n])=>new Option(n+' repositories',topic)))
+  }
+  $('tagFilter').onfocus=suggest
+  $('tagFilter').oninput=()=>{suggest();render()}
+  suggest()
  }
  return {load,combine,show}
 })()

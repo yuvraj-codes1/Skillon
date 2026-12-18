@@ -15,7 +15,13 @@ const pages=[
 for(const [slug,title,desc,body,hide] of pages)save(slug+'.html',page('/'+slug,title,desc,body,hide))
 const links=topics.filter(x=>[1,2,7,18,25,42,40,34].includes(x.id)).map(t=>'<a href="'+t.path+'">'+t.name.replaceAll('&','&amp;')+'</a>').join('')
 const guides='<div id="browseGuides"><h2>GitHub projects and AI agent skills by topic</h2><p>Browse open-source tools, read instructions, compare community ratings and build a stack for Claude Code, Codex or Gemini CLI. In Studio, describe an idea or inspect project files locally to match tools to your next task.</p><div class="topicLinks">'+links+'<a href="/categories">All '+topics.length+' categories</a></div><img src="/cover.webp" width="600" height="315" loading="lazy" decoding="async" alt="Skillon catalog for finding GitHub projects and agent skills"></div>'
+// Compute the static topic index once per build instead of on every visitor's device.
+const {resourceCategories}=require('./public/categories.js')
+const catalog=JSON.parse(fs.readFileSync('public/catalog.json','utf8'))
+catalog.topicIndex=catalog.rows.map(resourceCategories)
+save('catalog.json',JSON.stringify(catalog))
 const html=fs.readFileSync('public/index.html','utf8')
+ .replace(/let data=\[.*?\],mode=false/,()=> 'let data='+JSON.stringify(catalog.rows.slice(0,48)).replaceAll('<','\\u003c')+',mode=false')
  .replace('<meta charset="utf-8">','<meta charset="utf-8"><link rel="preload" href="/catalog.json" as="fetch" crossorigin>')
  .replace(/<title>[^<]+<\/title>/,()=>head('/','Skillon | GitHub repositories and AI agent skills','Find GitHub repositories and agent skills for Claude Code, Codex and Gemini CLI. Search by task, inspect project files and compare tools in Skillon Studio.'))
  .replace('<svg id="land"','<svg aria-hidden="true" id="land"')
@@ -24,16 +30,6 @@ const html=fs.readFileSync('public/index.html','utf8')
  .replace('What do you want to build?','Find GitHub skills and tools')
  .replace('Next page →</button></div></div></main>',()=> 'Next page →</button></div></div>'+guides+'</main>'+footer)
  .replace("location.assign('/api/community?action=begin')","if(confirm('Sign in with GitHub? Skillon uses your username and ID for ratings, follows and published stacks. Your username appears on public stacks. Continue only if you are 18 or older and agree to this use. See Privacy policy and India DPDP notice below.'))location.assign('/api/community?action=begin')")
- .replace('data=result.rows;updateFolders();','data=result.rows;updateFolders();queueMicrotask(openDeepLink);')
- .replace('let feedVersion=0',String.raw`let deepOpened=false
- function openDeepLink(){
- if(deepOpened)return
- deepOpened=true
- const args=new URLSearchParams(location.search),topic=Number(args.get('topic')),key=args.get('resource')
- if(Number.isInteger(topic)&&topic>0&&topic<categories.length){cat=topic;render();jumpCatalog()}
- if(key){const index=data.findIndex(d=>d.key===key);if(index>=0)openItem(index)}
- }
- let feedVersion=0`)
 let asset=0
 const secured=html.replace(/<script>([\s\S]*?)<\/script>/g,(_,source)=>{
  const name='app-'+(++asset)+'.js'

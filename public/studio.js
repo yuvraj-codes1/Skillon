@@ -921,7 +921,7 @@ function personalize(rows){
  for(const i of resourceCategories(d).slice(0,3))learn(i,d.installed?4:5,d.installed?'Installed skills':'Saved resources')
  }
  const picks=[],used=new Set(),sources=new Set()
- const pool=rows.filter(d=>!d.installed&&!state[d.key]?.saved).map(d=>{
+ const pool=!weights.size?[]:rows.filter(d=>!d.installed&&!state[d.key]?.saved).map(d=>{
  const ids=resourceCategories(d).filter(i=>weights.has(i)).sort((a,b)=>weights.get(b)-weights.get(a))
  if(!ids.length)return null
  const id=ids[0]

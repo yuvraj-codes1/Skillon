@@ -154,7 +154,10 @@ function discovery({catalog,library,extra,snapshots,safeRepo,digest,category,sav
  return async(url,options={})=>{
  const {pathname,searchParams:params}=new URL(url,location.href)
  if(pathname==='/catalog'){
- const result=await catalogWeb()
+ const result=await catalogWeb(options.onBase)
+ // A search started during refresh can contribute new rows until it finishes.
+ while(document.querySelector('dialog[open]')||$('find').disabled)await new Promise(resolve=>setTimeout(resolve,300))
+ if(!additions.size)return result
  const rows=new Map(result.rows.map(d=>[d.key,d]))
  const add=Discovery.index(result.rows)
  for(const [k,d] of additions)if(!rows.has(k)&&!add(d))rows.set(k,d)

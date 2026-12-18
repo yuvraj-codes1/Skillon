@@ -93,3 +93,7 @@ For code changes, run `node build.cjs`, test the affected workflow and include r
 ## Credits
 
 Skillon uses [Marked](public/marked-license.txt) and [DOMPurify](public/purify-license.txt). Local matching and optional model support use [BGE](https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf) and [Qwen](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF). Linked repositories, skills and models retain their own license terms.
+
+## License
+
+Original public Skillon code is available under the [MIT License](LICENSE). This grant excludes third-party data, software, models, artwork and linked resources. Check each source for its own terms. The separately maintained private backend is outside this license.

@@ -65,15 +65,23 @@ async function cloud(url,options){
  return result
 }
 let cachedFeed=[],cloudVersion=-1
-async function catalogWeb(){
+async function catalogWeb(onBase){
  const archive=Archive.load()
- const latest=cloud('/api/feed').catch(()=>null)
+ const latest=cloud('/api/feed',{signal:AbortSignal.timeout(12000)}).catch(()=>null)
  const result=await (await fetch('/catalog.json')).json()
+ if(result.topicIndex?.length===result.rows.length){
+  result.rows.forEach((row,i)=>classified.set(row,result.topicIndex[i]))
+  delete result.topicIndex
+ }
+ if(onBase){
+  onBase(result.rows)
+  await new Promise(resolve=>setTimeout(resolve,32))
+ }
  try{
  const feed=await latest
  if(!feed)throw Error('Feed unavailable')
  if(feed.version&&feed.version!==cloudVersion){
- const groups=await Promise.all([0,1,2,3].map(i=>cloud('/api/feed?batch='+i)))
+ const groups=await Promise.all([0,1,2,3].map(i=>cloud('/api/feed?batch='+i,{signal:AbortSignal.timeout(25000)})))
  cachedFeed=groups.flat().sort((a,b)=>a.checkedAt-b.checkedAt)
  cloudVersion=feed.version
  }
@@ -91,7 +99,18 @@ async function catalogWeb(){
  rows.set(key,{...prev,...d,key,fresh:Date.now()-d.checkedAt<86400000,categoryIds:[...new Set([...(prev.categoryIds||[]),...d.categoryIds])]})
  ids.set(d.githubId,key);names.set(name,key)
  }
- return {...result,rows:Archive.combine([...rows.values()],(await archive).rows)}
+ const combined=Archive.combine([...rows.values()],(await archive).rows)
+ // Keep input and scrolling responsive while indexing new discoveries.
+ let start=performance.now()
+ for(let i=0;i<combined.length;i++){
+  resourceCategories(combined[i])
+  if(i%128===0&&performance.now()-start>10){
+   if(globalThis.scheduler?.yield)await scheduler.yield()
+   else await new Promise(resolve=>setTimeout(resolve,0))
+   start=performance.now()
+  }
+ }
+ return {...result,rows:combined}
 }
 async function hostedRequest(url,options={}){
  const u=new URL(url,location.href)

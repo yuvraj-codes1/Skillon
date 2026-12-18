@@ -58,6 +58,8 @@ Open the URL printed by the CLI. GitHub login, shared community data and schedul
 
 ## Deploy on Vercel
 
+For an existing Vercel site, open **Project Settings → Git** and connect the GitHub repository. Set the production branch to main. Verify a push by comparing the commit shown in Vercel Deployments with the latest commit on GitHub. Keep skillon-data separate for discovery snapshots.
+
 1. Import the GitHub repository into Vercel. Select **Other** as the framework preset and use the directory containing `vercel.json` as the project root.
 2. Keep the build command `node build.cjs` and output directory `dist`.
 3. Configure the variables below in Vercel. Use your own OAuth app and keep all secrets out of Git and the public folder.

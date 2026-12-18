@@ -1,0 +1,7 @@
+#discoveryBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 8px}
+#discoveryBar :is(input,select,button){font:inherit;font-size:14px;min-width:0;max-width:100%;border:1px solid #c8dacf;border-radius:10px;padding:10px 12px;background:#fff;color:#174c38}
+#discoveryBar input{flex:1 1 170px;width:170px}
+#discoveryBar button{background:#174c38;color:white}
+#discoveryBar [hidden]{display:none}
+#lensHelp,#scanInfo{font-size:13px;line-height:1.55;color:#496454;overflow-wrap:anywhere}
+#lensHelp:not(:empty){background:#eaf4ed;border-radius:9px;padding:9px 12px;margin:6px 0}

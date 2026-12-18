@@ -1,0 +1,96 @@
+'use strict'
+const Archive=(()=>{
+ let snapshot
+ const source=document.querySelector('meta[name="skillon-archive"]')?.content
+ async function load(){
+  for(const url of [source&&'https://raw.githubusercontent.com/'+source+'/skillon-data/catalog-extra.json','/catalog-extra.json'].filter(Boolean)){
+   try{
+    const r=await fetch(url,{signal:AbortSignal.timeout(6500),credentials:'omit'})
+    if(!r.ok)continue
+    const s=await r.json()
+    if(!Array.isArray(s.rows)||!s.stats?.at)continue
+    if(!snapshot||snapshot.stats.at<=s.stats.at)snapshot={...s,remote:url.startsWith('https')}
+    break
+   }catch{}
+  }
+  return snapshot||{rows:[]}
+ }
+ function combine(rows,extra){
+  const add=Discovery.index(rows),result=rows.slice()
+  for(const d of extra){
+   if(![1,2].includes(d.t)||!(/^[\w-]+\/[\w.-]+$/.test(d.repo))||!(/^[\w./-]{1,400}$/.test(d.key))||typeof d.name!=='string'||typeof d.desc!=='string'||!Array.isArray(d.topics)||!d.topics.every(t=>/^[a-z0-9-]+$/.test(t))||!Number.isSafeInteger(d.stars))continue
+   if(d.t===1&&(!/^([\w-]+\/)*$/.test(d.prefix)||!/^[\w-]+$/.test(d.slug)||!/^[a-f0-9]{40}$/.test(d.rev)))continue
+   const old=add(d)
+   if(!old){result.push(d);continue}
+   if(old.repo.toLowerCase()!==d.repo.toLowerCase()&&old.githubId!==d.githubId)continue
+   const details={gains:d.gains,license:d.license,forks:d.forks,documented:d.documented}
+   if((old.checkedAt||0)<d.checkedAt)Object.assign(details,{stars:d.stars,pushedAt:d.pushedAt,checkedAt:d.checkedAt})
+   Object.assign(old,details)
+  }
+  return result
+ }
+ function show(rows){
+  const stats=snapshot?.stats
+  $('scanInfo').textContent=stats?[(snapshot.remote?'GitHub Actions':'Bundled scan'),new Date(stats.at).toLocaleDateString(),stats.scanned+' results checked',stats.added+' added ('+stats.skills+' skills)',stats.trees+' trees inspected',stats.skipped+' repeat skills skipped',stats.topics.toLocaleString()+' topics queued',stats.failed?stats.failed+' requests failed':''].filter(Boolean).join(' · '):'Discovery history unavailable'
+  const counts=new Map()
+  for(const d of rows)if(d.t===2)for(const t of d.topics||[])counts.set(t,(counts.get(t)||0)+1)
+  const list=$('emerging')
+  list.replaceChildren()
+  const fragment=document.createDocumentFragment()
+  for(const [topic,n] of [...counts].filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])))fragment.append(new Option(n+' repositories',topic))
+  list.append(fragment)
+ }
+ return {load,combine,show}
+})()
+function discoveryView(items){
+ const v=$('lens').value,topic=$('tagFilter').value.toLowerCase().trim()
+ if(topic)items=items.filter(d=>d.topics?.includes(topic))
+ if(v==='gems')items=items.filter(d=>d.t===2&&d.stars>0&&d.stars<50&&Discovery.quality(d)>=45)
+ if(+v)items=items.filter(d=>d.gains?.[v]>0&&Date.now()-d.checkedAt<2*Discovery.day)
+ $('lensHelp').textContent=+v?'Repository stars gained over '+v+' days. Only positive changes with two recorded samples appear. Skills use their parent repository.':v==='gems'?'Active projects with 1–49 stars and a quality score of at least 45.':v==='quality'?'Scores use activity, description length, license, documentation signals, stars and forks. Missing signals earn no points.':''
+ return items
+}
+function discoveryBadge(d){
+ const v=$('lens').value
+ if(+v)return '+'+Number(d.gains[v]).toLocaleString()+' stars in '+v+' days · '
+ if(v)return Discovery.quality(d)+'/100 quality · '
+ return ''
+}
+let remoteCursor=null,requestId=0
+function clearDiscovery(){
+ remoteCursor=null;requestId++
+ $('githubMore').hidden=true
+ $('githubMore').disabled=$('find').disabled=false
+ $('lens').value=$('tagFilter').value=''
+}
+async function searchPublic(more){
+ const q=more?remoteCursor?.q:$('query').value.trim().replace(/^https:\/\/github.com\//,'').replace(/\/$/,'')
+ if(!q)return $('query').focus()
+ const id=++requestId
+ $('githubMore').disabled=$('find').disabled=true
+ $('notice').textContent='Looking for projects and skills on GitHub…'
+ try{
+  const result=await window.searchPage(q,more?remoteCursor:null)
+  if(id!==requestId)return
+  if(!more){
+   resetView(false)
+   searchSet=new Set()
+  }
+  const add=Discovery.index(data)
+  let first
+  for(const row of result.rows){
+   const old=add(row)
+   if(!old)data.push(row)
+   const key=(old||row).key
+   if(!searchSet.has(key))first??=key
+   searchSet.add(key)
+  }
+  remoteCursor=result.next
+  $('githubMore').hidden=!remoteCursor
+  $('notice').textContent=searchSet.size+' unique matches for “'+q+'”. '+(result.partial?'Some skill scans were unavailable. ':'')+(remoteCursor?'Load more to continue. ':'')+'Select Explore to return.'
+  data=data.slice();Archive.show(data);repoOptions();render()
+  if(more&&first){page=Math.max(1,1+Math.floor(listed.findIndex(d=>d.key===first)/size));render()}
+  jumpCatalog()
+ }catch(e){$('notice').textContent=e.message}
+ finally{if(id===requestId||!more&&requestId===id+1)$('githubMore').disabled=$('find').disabled=false}
+}

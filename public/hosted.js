@@ -1,0 +1,107 @@
+'use strict'
+let pairedKey='',desktopModels=false,folders={},pendingInstall=null
+function showPair(item=null){
+ pendingInstall=item
+ $('siteName').textContent=location.origin
+ $('pairStatus').textContent=''
+ $('manualDownload').hidden=!item
+ $('pairZip').hidden=!item
+ $('pairZip').onclick=()=>skillDownloads.download([item],$('pairZip'))
+ $('manualDownload').onclick=()=>skillDownloads.download([item],$('manualDownload'),true)
+ $('pairDialog').showModal()
+}
+async function bridge(payload,key=pairedKey,signal){
+ if(!key){showPair();throw Error('Connect the desktop helper first.')}
+ let response
+ try{
+ response=await fetch('http://127.0.0.1:4329/bridge',{method:'POST',credentials:'omit',signal,targetAddressSpace:'loopback',headers:{'Content-Type':'application/json','X-Skillon-Key':key},body:JSON.stringify(payload)})
+ }catch(e){if(signal?.aborted)throw e;throw Error('Start the helper, allow local network access and pair this site again.')}
+ const result=await response.json()
+ if(!response.ok)throw Error(result.error)
+ return result
+}
+function updateFolders(){
+ for(const d of data)if(d.t===1)d.installedAt=Object.keys(folders).filter(k=>folders[k].includes(d.slug))
+ $('connectPC').textContent=pairedKey?'Disconnect PC':'Connect PC'
+ applyTargets()
+}
+$('connectPC').onclick=()=>{
+ if(!pairedKey)return showPair()
+ pairedKey='';desktopModels=false;folders={};updateFolders()
+ if(view===7)openStudio(0)
+}
+$('pairNow').onclick=async()=>{
+ const key=$('pairCode').value.trim()
+ if(!key)return $('pairCode').focus()
+ const item=pendingInstall
+ try{
+ const result=await bridge({op:'list'},key)
+ pairedKey=key;folders=result.folders;desktopModels=result.qwen
+ $('pairCode').value=''
+ $('pairDialog').close()
+ updateFolders()
+ if(view===7)run('diagnose')
+ if(item){
+ await installToPC(item,agent())
+ updateFolders()
+ $('notice').textContent=item.name+' installed to '+agent()
+ if(reader.open)$('tools').textContent=$('notice').textContent
+ }
+ }catch(e){if($('pairDialog').open)$('pairStatus').textContent=e.message;else alert(e.message)}
+}
+async function installToPC(d,agent){
+ if(!pairedKey){showPair(d);throw Error('Pair your PC to install.')}
+ const {repo,key,rev,prefix,slug,t}=d
+ const result=await bridge({op:'install',agent,item:{repo,key,rev,prefix,slug,t}})
+ ;(folders[agent]??=[]).push(slug)
+ return result
+}
+async function cloud(url,options){
+ const r=await fetch(url,options)
+ if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Server functions unavailable. Check the Vercel deployment.')
+ const result=await r.json()
+ if(!r.ok)throw Error(result.error||'Service unavailable.')
+ return result
+}
+let cachedFeed=[],cloudVersion=-1
+async function catalogWeb(){
+ const archive=Archive.load()
+ const latest=cloud('/api/feed').catch(()=>null)
+ const result=await (await fetch('/catalog.json')).json()
+ try{
+ const feed=await latest
+ if(!feed)throw Error('Feed unavailable')
+ if(feed.version&&feed.version!==cloudVersion){
+ const groups=await Promise.all([0,1,2,3].map(i=>cloud('/api/feed?batch='+i)))
+ cachedFeed=groups.flat().sort((a,b)=>a.checkedAt-b.checkedAt)
+ cloudVersion=feed.version
+ }
+ result.feed=feed
+ }catch{result.feed={status:'unavailable'}}
+ const rows=new Map(result.rows.map(d=>[d.key,d]))
+ const names=new Map(),ids=new Map()
+ for(const d of rows.values())if(d.t===2){
+ names.set(d.repo.toLowerCase(),d.key)
+ if(d.githubId)ids.set(d.githubId,d.key)
+ }
+ for(const d of cachedFeed){
+ const name=d.repo.toLowerCase(),key=ids.get(d.githubId)||names.get(name)||d.key
+ const prev=rows.get(key)||{}
+ rows.set(key,{...prev,...d,key,fresh:Date.now()-d.checkedAt<86400000,categoryIds:[...new Set([...(prev.categoryIds||[]),...d.categoryIds])]})
+ ids.set(d.githubId,key);names.set(name,key)
+ }
+ return {...result,rows:Archive.combine([...rows.values()],(await archive).rows)}
+}
+async function hostedRequest(url,options={}){
+ const u=new URL(url,location.href)
+ if(u.pathname==='/community')return cloud('/api/community'+u.search,options)
+ if(u.pathname==='/repo-feed')return cloud('/api/feed')
+ if(u.pathname==='/install')return installToPC(get(u.searchParams.get('key')),u.searchParams.get('agent'))
+ if(u.pathname==='/studio'){
+ const p=JSON.parse(options.body)
+ if(p.op==='semantic')return semantic(p.idea)
+ if(p.op==='ideaPlan')return desktopModels?bridge(p,pairedKey,options.signal).catch(e=>{if(options.signal?.aborted)throw e;return browserPlan(p.idea)}):browserPlan(p.idea)
+ if(['doctor','compare','update','rollback'].includes(p.op))return bridge(p,pairedKey,options.signal)
+ }
+ return webRequest(url,options)
+}

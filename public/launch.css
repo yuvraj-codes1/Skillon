@@ -1,0 +1,24 @@
+#siteFoot,.reading main{width:min(100% - 36px,960px);margin:0 auto;font:16px/1.65 system-ui,sans-serif;color:#173e32}
+#siteFoot{display:flex;justify-content:center;gap:10px 23px;align-items:center;flex-wrap:wrap;border-top:1px solid #cfdfd3;padding:22px 0 40px;font-size:14px}
+#siteFoot a,#siteFoot button,.reading a,#privacyOptions a,#consentPrompt a{color:#135a42;text-decoration:underline;text-underline-offset:3px}
+#siteFoot button{background:transparent;border:0;font:inherit;padding:0;cursor:pointer}
+.reading{background:#f6f8f5;margin:0}
+.reading main{padding:36px 0 60px;max-width:800px}
+.reading nav{margin:26px 0;font-size:14px}
+.reading .wordmark{display:inline-flex;align-items:center;gap:8px;font-size:23px;font-weight:700;text-decoration:none}
+.reading h1{font-size:clamp(30px,5vw,50px);line-height:1.12;letter-spacing:-1.2px}
+.reading h2{margin:32px 0 10px;font-size:23px}
+.reading li{margin-bottom:12px;overflow-wrap:anywhere}
+.reading .resources{padding:0;list-style:none}.resources li{padding:16px;border-left:4px solid #77a870;background:white}
+.resources small{display:block;opacity:.8}.resources p{margin:6px 0}
+.topicLinks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:8px 16px}
+.topicLinks a{padding:10px;background:#fff;border-radius:7px;overflow-wrap:anywhere}
+#browseGuides{width:min(1160px,92%);margin:26px auto;line-height:1.6}
+#browseGuides a{color:#175c44}
+#browseGuides img{display:block;max-width:100%;height:auto;margin:15px 0;border-radius:14px}
+#privacyOptions,#consentPrompt{font:15px/1.5 system-ui,sans-serif;color:#173e32;background:white;border:1px solid #bacaaf;padding:20px;border-radius:14px;width:min(440px,90vw);box-sizing:border-box}
+#consentPrompt{position:fixed;bottom:18px;right:5%;z-index:30;box-shadow:0 8px 34px #123e3224}
+#privacyOptions::backdrop{background:#143e3270}
+#privacyOptions button,#consentPrompt button,.reading .cta{margin:3px;font:600 14px system-ui;background:#164c38;color:white;border:0;padding:12px 16px;border-radius:8px;text-decoration:none;display:inline-block;cursor:pointer}
+.contactAddress{display:flex;align-items:center;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+#copyEmail{background:#e0eee2;color:#164c38;font:600 14px system-ui;border:0;border-radius:8px;cursor:pointer;padding:10px 14px}

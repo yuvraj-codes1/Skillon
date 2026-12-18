@@ -1,0 +1,49 @@
+name: Discover public skills and projects
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: skillon-catalog
+  cancel-in-progress: false
+jobs:
+  discover:
+    if: github.event.repository.private == false && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/discovery.test.cjs
+      - name: Update data branch
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q -b skillon-data archive
+          cd archive
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          remote() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"; }
+          existing=$(remote ls-remote --heads origin refs/heads/skillon-data)
+          if [[ -n "$existing" ]]; then
+            remote fetch --depth=1 origin refs/heads/skillon-data
+            git checkout -q -B skillon-data FETCH_HEAD
+            test -s catalog-extra.json && test -s state.json
+          else
+            cp ../public/catalog-extra.json ../scripts/state.json .
+          fi
+          cd ..
+          node scripts/discover.cjs archive
+          cd archive
+          git add -- catalog-extra.json state.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'Refresh Skillon discovery data'
+          remote push origin HEAD:refs/heads/skillon-data

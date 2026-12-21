@@ -1,6 +1,7 @@
 (()=>{
  const $id=id=>document.getElementById(id)
- const ga=document.currentScript.dataset.ga,preference='skillon.analytics.v1'
+ const primary=document.querySelector('link[rel="canonical"]')
+ const ga=primary&&new URL(primary.href).origin===location.origin?(document.currentScript.dataset.ga|| /*GA_DEFAULT*/ ''):'',preference='skillon.analytics.v1'
  const dialog=document.createElement('dialog')
  dialog.id='privacyOptions'
  dialog.innerHTML='<h2>Privacy choices</h2><p>Essential storage keeps preferences, saved lists and sign-in working.</p>'+(ga?'<p>Allow Google Analytics to count page views and collect browser and device information? Choose Allow only if you are at least 18. You can change this later.</p><button data-consent="no">Decline</button> <button data-consent="yes">Allow analytics</button>':'<p>Optional analytics is off on this site.</p>')+'<p><a href="/privacy">Read the privacy policy</a> · <a href="/dpdp">India DPDP notice</a> · <a href="/contact?topic=delete">Request account deletion</a></p><button id="eraseLocal">Clear local Skillon data</button> <button id="closePrivacy">Close</button>'

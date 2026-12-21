@@ -5,8 +5,14 @@ const {privacy,dpdp,contactPage}=require('./lib/notices.cjs')
 const out='dist/'
 fs.cpSync('public',out,{recursive:true})
 function save(path,text){fs.writeFileSync(out+path,text)}
+const guidesData=require('./lib/guides.cjs')
+const guideLinks='<h2>Practical guides</h2><div class="topicLinks">'+guidesData.map(([slug,title])=>'<a href="/'+slug+'">'+title+'</a>').join('')+'</div>'
+// Category HTML is served by the API project. All pages load this same frontend asset.
+const ga=publicSite&&/^G-[A-Z0-9]+$/.test(process.env.GA_MEASUREMENT_ID)?process.env.GA_MEASUREMENT_ID:''
+save('launch.js',fs.readFileSync('public/launch.js','utf8').replace('/*GA_DEFAULT*/',JSON.stringify(ga)+' || '))
 const pages=[
- ['categories','Browse GitHub categories','Explore 67 categories of AI skills and GitHub repositories, from game development and web design to data analysis and automation.','<p>Choose a category to compare agent skills and repositories. Open the live catalog for filters, ratings and more results.</p><div class="topicLinks">'+directory+'</div>'],
+ ...guidesData.map(([slug,title,desc,body])=>[slug,title,desc,body+guideLinks]),
+ ['categories','Browse GitHub categories','Explore 67 categories of AI skills and GitHub repositories, from game development and web design to data analysis and automation.','<p>Choose a category to compare agent skills and repositories. Open the live catalog for filters, ratings and more results.</p><div class="topicLinks">'+directory+'</div>'+guideLinks],
  ['privacy','Privacy policy','How Skillon handles browser settings, project files, GitHub login, analytics, ratings, retention and your privacy choices.',privacy],
  ['dpdp','India DPDP notice','How to contact Skillon about access, correction, erasure, nomination, consent withdrawal and grievances under India’s DPDP framework.',dpdp],
  ['contact','Contact Skillon','Get help with Skillon, correct a listing, or send a privacy request or grievance to the site operator.',contactPage],
@@ -14,7 +20,7 @@ const pages=[
 ]
 for(const [slug,title,desc,body,hide] of pages)save(slug+'.html',page('/'+slug,title,desc,body,hide))
 const links=topics.filter(x=>[1,2,7,18,25,42,40,34].includes(x.id)).map(t=>'<a href="'+t.path+'">'+t.name.replaceAll('&','&amp;')+'</a>').join('')
-const guides='<div id="browseGuides"><h2>GitHub projects and AI agent skills by topic</h2><p>Browse open-source tools, read instructions, compare community ratings and build a stack for Claude Code, Codex or Gemini CLI. In Studio, describe an idea or inspect project files locally to match tools to your next task.</p><div class="topicLinks">'+links+'<a href="/categories">All '+topics.length+' categories</a></div><img src="/cover.webp" width="600" height="315" loading="lazy" decoding="async" alt="Skillon catalog for finding GitHub projects and agent skills"></div>'
+const guides='<div id="browseGuides"><h2>GitHub projects and AI agent skills by topic</h2><p>Browse open-source tools, read instructions, compare community ratings and build a stack for Claude Code, Codex or Gemini CLI. In Studio, describe an idea or inspect project files locally to match tools to your next task.</p><div class="topicLinks">'+links+'<a href="/categories">All '+topics.length+' categories</a></div>'+guideLinks+'<img src="/cover.webp" width="600" height="315" loading="lazy" decoding="async" alt="Skillon catalog for finding GitHub projects and agent skills"></div>'
 // Compute the static topic index once per build instead of on every visitor's device.
 const {resourceCategories}=require('./public/categories.js')
 const catalog=JSON.parse(fs.readFileSync('public/catalog.json','utf8'))
@@ -23,11 +29,11 @@ save('catalog.json',JSON.stringify(catalog))
 const html=fs.readFileSync('public/index.html','utf8')
  .replace(/let data=\[.*?\],mode=false/,()=> 'let data='+JSON.stringify(catalog.rows.slice(0,48)).replaceAll('<','\\u003c')+',mode=false')
  .replace('<meta charset="utf-8">','<meta charset="utf-8"><link rel="preload" href="/catalog.json" as="fetch" crossorigin>')
- .replace(/<title>[^<]+<\/title>/,()=>head('/','Skillon | GitHub repositories and AI agent skills','Find GitHub repositories and agent skills for Claude Code, Codex and Gemini CLI. Search by task, inspect project files and compare tools in Skillon Studio.'))
+ .replace(/<title>[^<]+<\/title>/,()=>head('/','Find AI Agent Skills & GitHub Repositories | Skillon','Find GitHub repositories and agent skills for Claude Code, Codex and Gemini CLI. Search by task, inspect project files and compare tools in Skillon Studio.'))
  .replace('<svg id="land"','<svg aria-hidden="true" id="land"')
  .replace('<svg width="36"','<svg aria-hidden="true" width="36"')
  .replace('<svg width="23"','<svg aria-hidden="true" width="23"')
- .replace('What do you want to build?','Find GitHub skills and tools')
+ .replace('What do you want to build?','Find AI agent skills and GitHub tools')
  .replace('Next page →</button></div></div></main>',()=> 'Next page →</button></div></div>'+guides+'</main>'+footer)
  .replace("location.assign('/api/community?action=begin')","if(confirm('Sign in with GitHub? Skillon uses your username and ID for ratings, follows and published stacks. Your username appears on public stacks. Continue only if you are 18 or older and agree to this use. See Privacy policy and India DPDP notice below.'))location.assign('/api/community?action=begin')")
 let asset=0
@@ -54,3 +60,23 @@ if(/^[\w-]+\/[\w.-]+$/.test(repository)){
 fs.mkdirSync(out+'categories',{recursive:true})
 for(const topic of topics)save(topic.path.slice(1)+'.html',topicPage(topic))
 
+
+// Fail the build if a published page loses its metadata or becomes orphaned.
+const titles=new Set(),descriptions=new Set(),pageLinks=new Map()
+for(const path of paths){
+ const html=fs.readFileSync(out+(path==='/'?'index':path.slice(1))+'.html','utf8')
+ const title=html.match(/<title>([^<]+)<\/title>/)?.[1]
+ const desc=html.match(/<meta name="description" content="([^"]+)"/)?.[1]
+ if(!title||!desc||titles.has(title)||descriptions.has(desc)||
+    (html.match(/<h1\b/g)||[]).length!==1||!html.includes('rel="canonical" href="'+base+path+'"')||
+    !html.includes('name="robots" content="'+(publicSite?'index,':'noindex,')))throw Error('Invalid search metadata for '+path)
+ titles.add(title)
+ descriptions.add(desc)
+ const graph=JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1])
+ if(!graph['@graph'].some(x=>x['@id']===base+path+'#page'))throw Error('Missing structured data for '+path)
+ pageLinks.set(path,[...html.matchAll(/<a\b[^>]* href="(\/[^"?#]*)/g)].map(m=>m[1]))
+}
+const reachable=new Set(['/'])
+for(const path of reachable)for(const link of pageLinks.get(path)||[])if(pageLinks.has(link))reachable.add(link)
+if(reachable.size!==paths.length)throw Error('Unlinked sitemap pages: '+paths.filter(p=>!reachable.has(p)).join(', '))
+console.log('Verified metadata and internal links for',paths.length,'pages')

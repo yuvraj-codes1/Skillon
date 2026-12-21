@@ -79,6 +79,12 @@ for(const topic of topics)save(topic.path.slice(1)+'.html',topicPage(topic))
 const titles=new Set(),descriptions=new Set(),pageLinks=new Map()
 for(const path of paths){
  const html=fs.readFileSync(out+(path==='/'?'index':path.slice(1))+'.html','utf8')
+ const rawHead=html.match(/^<!doctype html>\s*<html\b[^>]*>\s*<head>([\s\S]*?)<\/head>\s*<body\b/i)?.[1]
+ if(!rawHead||!/<\/body>\s*<\/html>\s*$/i.test(html))throw Error('Missing explicit document structure for '+path)
+ if(path==='/'&&process.env.GOOGLE_SITE_VERIFICATION){
+  const tag='<meta name="google-site-verification" content="'+process.env.GOOGLE_SITE_VERIFICATION+'">'
+  if(!rawHead.includes(tag)||html.split('name="google-site-verification"').length!==2)throw Error('Expected exactly one Google verification tag inside the homepage head')
+ }
  const title=html.match(/<title>([^<]+)<\/title>/)?.[1]
  const desc=html.match(/<meta name="description" content="([^"]+)"/)?.[1]
  if(!title||!desc||titles.has(title)||descriptions.has(desc)||

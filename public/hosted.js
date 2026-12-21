@@ -64,11 +64,11 @@ async function cloud(url,options){
  if(!r.ok)throw Error(result.error||'Service unavailable.')
  return result
 }
-let cachedFeed=[],cloudVersion=-1
-async function catalogWeb(onBase){
+const feedCache=createFeedCache(cloud)
+async function catalogWeb(onBase,knownFeed){
  const archive=Archive.load()
- const latest=cloud('/api/feed',{signal:AbortSignal.timeout(12000)}).catch(()=>null)
- const result=await (await fetch('/catalog.json')).json()
+ const latest=knownFeed||cloud('/api/feed',{signal:AbortSignal.timeout(12000)}).catch(()=>null)
+ const result=await (await fetch('/catalog.json',{signal:AbortSignal.timeout(25000)})).json()
  if(result.topicIndex?.length===result.rows.length){
   result.rows.forEach((row,i)=>classified.set(row,result.topicIndex[i]))
   delete result.topicIndex
@@ -80,11 +80,7 @@ async function catalogWeb(onBase){
  try{
  const feed=await latest
  if(!feed)throw Error('Feed unavailable')
- if(feed.version&&feed.version!==cloudVersion){
- const groups=await Promise.all([0,1,2,3].map(i=>cloud('/api/feed?batch='+i,{signal:AbortSignal.timeout(25000)})))
- cachedFeed=groups.flat().sort((a,b)=>a.checkedAt-b.checkedAt)
- cloudVersion=feed.version
- }
+ await feedCache.update(feed)
  result.feed=feed
  }catch{result.feed={status:'unavailable'}}
  const rows=new Map(result.rows.map(d=>[d.key,d]))
@@ -93,7 +89,7 @@ async function catalogWeb(onBase){
  names.set(d.repo.toLowerCase(),d.key)
  if(d.githubId)ids.set(d.githubId,d.key)
  }
- for(const d of cachedFeed){
+ for(const d of feedCache.rows){
  const name=d.repo.toLowerCase(),key=ids.get(d.githubId)||names.get(name)||d.key
  const prev=rows.get(key)||{}
  rows.set(key,{...prev,...d,key,fresh:Date.now()-d.checkedAt<86400000,categoryIds:[...new Set([...(prev.categoryIds||[]),...d.categoryIds])]})
@@ -115,7 +111,7 @@ async function catalogWeb(onBase){
 async function hostedRequest(url,options={}){
  const u=new URL(url,location.href)
  if(u.pathname==='/community')return cloud('/api/community'+u.search,options)
- if(u.pathname==='/repo-feed')return cloud('/api/feed')
+ if(u.pathname==='/repo-feed')return cloud('/api/feed',{signal:AbortSignal.timeout(12000)})
  if(u.pathname==='/install')return installToPC(get(u.searchParams.get('key')),u.searchParams.get('agent'))
  if(u.pathname==='/studio'){
  const p=JSON.parse(options.body)

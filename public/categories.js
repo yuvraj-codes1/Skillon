@@ -239,4 +239,4 @@ function categoryPicker(rows){
  $('activeTopic').textContent=cat?categories[cat]+' ×':''
  $('activeTopic').onclick=()=>{cat=0;render()}
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={categories,resourceCategories,topicsByCategory}
+if(typeof module!=='undefined'&&module.exports)module.exports={categories,resourceCategories,topicsByCategory,topicGroups}

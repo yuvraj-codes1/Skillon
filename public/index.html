@@ -25,7 +25,7 @@ body{background:#f6f8f5}nav strong{font-size:26px}nav button{font-size:14px}arti
 <div id="discoveryBar"><select id="lens" aria-label="Discovery view"><option value="">All discoveries</option><option value="quality">Quality score</option><option value="gems">Hidden gems</option><option value="1">Trending · 24 hours</option><option value="7">Trending · 7 days</option><option value="30">Trending · 30 days</option></select><input type="search" list="emerging" id="tagFilter" placeholder="Find a GitHub topic" aria-label="Filter by GitHub topic"><datalist id="emerging"></datalist><button id="githubMore" hidden>Load more from GitHub</button></div><div id="lensHelp" role="status"></div><div id="scanInfo"></div><div id="feedStatus" class="minor" style="margin:12px 0;color:#486357;font-size:13px"></div><div class="row"><h2 id="count" aria-live="polite"></h2><button id="maintain" hidden>Manage skills & updates</button><button id="sync">↻ Connecting to GitHub…</button><select id="sort" aria-label="Sort resources"><option>Featured</option><option>Most GitHub stars</option><option>My highest ratings</option><option>Community rating</option><option>Name A–Z</option></select></div><div class="row" id="pager"><button id="prev">← Previous</button><select id="page" aria-label="Page number"></select><button id="next">Next →</button></div><div id="grid"></div><button id="more">Next page →</button></div></div></main>
 <dialog id="auth"><form method="dialog"><button>Close ✕</button></form><h2>Sign in with GitHub</h2><p id="authInfo"></p><a id="setup" hidden href="/setup" target="_blank" rel="noopener">Open setup instructions ↗</a><a id="verify" href="https://github.com/login/device" target="_blank" rel="noopener" hidden>Verify on GitHub ↗</a><p>Signed-in ratings are shared with people on the same ratings server. Guest ratings stay in this browser.</p></dialog><dialog id="interests"><form method="dialog" class="bar"><b>Your interests</b><button>Cancel</button></form><p>Choose topics to personalize this browser.</p><div id="interestList"></div><div class="row"><button id="clearInterests">Clear choices</button><button id="applyInterests" class="primary">Save interests</button></div></dialog><dialog id="pairDialog"><form method="dialog"><button>Close ✕</button></form><h2>Connect this PC</h2><button id="pairZip" class="primary">↓ Download ZIP without pairing</button><p>Install complete skills into your selected agent folder. Pair only a site you trust to write to these folders.</p><ol><li><a href="/Skillon-Helper.zip" download>Download the desktop helper</a>. Extract it and use Node.js 22 or newer.</li><li>Run Start.cmd on Windows or <code>node bridge.cjs</code> from the extracted directory.</li><li>Enter <strong id="siteName"></strong> in the terminal. Keep it open and paste its pairing code below. Allow local network access if asked.</li></ol><input id="pairCode" type="password" autocomplete="off" aria-label="Pairing code" placeholder="Pairing code"><button id="pairNow" class="primary">Connect</button><p id="pairStatus" role="status"></p><button id="manualDownload">Download SKILL.md only</button><p>Pairing lasts for this page. Optional Qwen setup is included with the helper.</p></dialog><dialog id="reader"><div class="bar"><button id="back">← Back</button><b id="heading"></b><button id="close" aria-label="Close">✕</button></div><div id="tools"></div><div id="downloadStatus" role="status"></div><div id="resourceReview" hidden></div><div id="doc"></div></dialog><link rel="stylesheet" href="/archive.css"><script src="/discovery.js"></script><script src="/safety.js"></script><script src="/download.js"></script><script src="/web.js"></script><script src="/engine.js"></script><script src="/categories.js"></script><script src="/marked.umd.js"></script><script src="/purify.min.js"></script><script>
 const $=id=>document.getElementById(id)
-</script><script src="/archive.js"></script><script src="/hosted.js"></script><script>
+</script><script src="/archive.js"></script><script src="/feed-cache.js"></script><script src="/hosted.js"></script><script>
 for(let i=0;i<26;i++){
 let x=i<13?i*14:375+(i-13)*13,y=i<13?218+x*.23:280-(x-375)*.61
 $('trees').innerHTML+='<path transform="translate('+x+' '+y+') scale('+(0.55+i*7%11/10)+')" d="M0 -48L-10 -22H-6L-15 -6H-9L-20 12H20L9 -6H15L6 -22H10Z"/>'}
@@ -158,7 +158,7 @@ $('lens').onchange=()=>{$('sort').selectedIndex=0;render()}
 $('sort').onchange=()=>{$('lens').value='';render()}
 $('tagFilter').oninput=render
 $('query').oninput=()=>{if(searchSet||$('find').disabled){clearDiscovery();searchSet=null;$('notice').textContent=''}render()}
-function hub(action,params=''){return request('/community?action='+action+params,{method:'POST',headers:{'X-Skillon':'community'}})}
+function hub(action,params=''){return request('/community?action='+action+params,{signal:AbortSignal.timeout(30000),method:'POST',headers:{'X-Skillon':'community'}})}
 function updateAccount(obj){
  account=obj
  if(window.openStudio&&view===5)stackView()
@@ -178,7 +178,16 @@ $('login').onclick=async()=>{
  }catch(e){alert(e.message)}
 }
 applyTargets()
-setInterval(()=>{if(!document.hidden)hub('status').then(updateAccount).catch(()=>{})},300000)
+let statusBusy=false
+setInterval(async()=>{
+ if(document.hidden||statusBusy||!navigator.onLine)return
+ statusBusy=true
+ const previous=account
+ try{
+  const next=await hub('status')
+  if(account===previous&&JSON.stringify(next)!==JSON.stringify(account))updateAccount(next)
+ }catch{}finally{statusBusy=false}
+},600000+Math.floor(Math.random()*45000))
 hub('status').then(updateAccount).catch(()=>{$('login').title='Community service offline'})
 
 function escapeHTML(text){let span=document.createElement('span');span.textContent=text;return span.innerHTML.replaceAll('"','&quot;')}
@@ -201,32 +210,45 @@ function showFeed(info){
  const text=info.status==='limited'?'GitHub rate limit · automatic retry':info.status==='retry'?'GitHub unavailable · automatic retry':info.status==='searching'?'Searching '+info.category:info.status==='current'?'Daily scan complete':'Redis category feed'
  $('feedStatus').textContent=text+' · '+info.checked+' of '+info.total+' categories checked in 24 hours'
 }
-async function sync(force=false){
+let syncTask,lastSync=0
+function sync(force=false,knownFeed){
+ if(!syncTask)syncTask=loadCatalog(force,knownFeed).finally(()=>{syncTask=null})
+ return syncTask
+}
+async function loadCatalog(force,knownFeed){
  $('sync').disabled=true
  $('sync').textContent='↻ Syncing GitHub…'
  try{
- const result=await request('/catalog'+(force?'?refresh':''),{onBase:data.length>48?null:rows=>{
+ const result=await request('/catalog'+(force?'?refresh':''),{knownFeed,onBase:data.length>48?null:rows=>{
   if(searchSet||document.querySelector('dialog[open]'))return
   data=rows;repoOptions();updateFolders();openDeepLink(false)
   $('sync').textContent='↻ Updating live results…'
  }})
- feedVersion=result.feed?.version||0;showFeed(result.feed)
+ feedVersion=result.feed?.version??feedVersion;showFeed(result.feed)
  Archive.show(result.rows);data=result.rows;repoOptions();updateFolders();window.dispatchEvent(new Event('catalogready'));openDeepLink(true);rev=result.rev||''
+ lastSync=Date.now()
  $('sync').textContent='↻ '+(result.feed?.version?'Catalog updated':'Published catalog')+' · '+new Date(result.feed?.version||result.stamp).toLocaleTimeString()
  }catch{$('sync').textContent=location.protocol==='file:'?'Run Skillon.cmd to connect':'↻ Offline · Retry'}
  $('sync').disabled=false
 }
 $('sync').onclick=()=>sync(true)
-$('sync').title='Refresh GitHub data · minimum interval 1 minute · automatic checks every 30 minutes'
-sync();setInterval(()=>sync(),1805000)
-setInterval(async()=>{
- if(document.hidden||$('sync').disabled)return
+$('sync').title='Refresh now · checks for updates every five minutes while visible'
+let checking=false,lastCheck=0
+async function checkUpdates(){
+ if(checking||syncTask||document.hidden||!navigator.onLine||document.querySelector('dialog[open]')||Date.now()-lastCheck<60000)return
+ checking=true;lastCheck=Date.now()
  try{
- const info=await request('/repo-feed')
- showFeed(info)
- if(info.version>feedVersion&&!$('directory').hidden&&!document.querySelector('dialog[open]'))await sync()
- }catch{}
-},60000)
+  if(Date.now()-lastSync>1800000)return await sync()
+  const info=await request('/repo-feed')
+  if(info.version>feedVersion)await sync(false,info)
+  else if(info.version===feedVersion)showFeed(info)
+ }catch{$('feedStatus').textContent='Showing the last catalog · retrying automatically'}
+ finally{checking=false}
+}
+sync()
+setInterval(checkUpdates,300000+Math.floor(Math.random()*30000))
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastSync>300000)checkUpdates()})
+window.addEventListener('online',()=>{lastCheck=0;checkUpdates()})
 const reader=$('reader'),doc=$('doc')
 let active,historyStack=[],seq=0
 $('close').onclick=()=>reader.close()

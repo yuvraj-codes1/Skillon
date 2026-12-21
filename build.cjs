@@ -1,18 +1,32 @@
 'use strict'
 const fs=require('node:fs')
-const {head,topicPage,base,publicSite,topics,footer,directory,page}=require('./lib/site.cjs')
+const {head,topicPage,base,publicSite,topics,footer,page}=require('./lib/site.cjs')
 const {privacy,dpdp,contactPage}=require('./lib/notices.cjs')
 const out='dist/'
 fs.cpSync('public',out,{recursive:true})
 function save(path,text){fs.writeFileSync(out+path,text)}
-const guidesData=require('./lib/guides.cjs')
+const answers=require('./lib/answers.cjs')
+const guidesData=[...require('./lib/guides.cjs'),...answers.pages]
 const guideLinks='<h2>Practical guides</h2><div class="topicLinks">'+guidesData.map(([slug,title])=>'<a href="/'+slug+'">'+title+'</a>').join('')+'</div>'
 // Category HTML is served by the API project. All pages load this same frontend asset.
 const ga=publicSite&&/^G-[A-Z0-9]+$/.test(process.env.GA_MEASUREMENT_ID)?process.env.GA_MEASUREMENT_ID:''
 save('launch.js',fs.readFileSync('public/launch.js','utf8').replace('/*GA_DEFAULT*/',JSON.stringify(ga)+' || '))
+const {topicGroups}=require('./public/categories.js')
+const examples=[
+ 'Connect a coding agent to a tool with MCP, build a retrieval pipeline for a document library or automate a recurring task.',
+ 'Choose a frontend framework for a website, a backend API for a mobile app or a game engine for a multiplayer prototype.',
+ 'Compare UI design workflows, 3D animation tools, image editors and audio processing libraries.',
+ 'Find Python packages, JavaScript and TypeScript projects, testing tools and code review skills for your development workflow.',
+ 'Move CSV data into a database, check a spreadsheet or build a dashboard with charts.',
+ 'Deploy a container, automate a CI/CD pipeline, monitor an API or manage access to an application.',
+ 'Turn meeting notes into a project plan, extract text from a PDF or prepare a slide deck.',
+ 'Explore ecommerce projects, payment integrations, marketing automation and technical SEO tools.',
+ 'Study an algorithm, prepare a lesson or reproduce a statistical analysis with open-source tools.'
+]
+const grouped=topicGroups.map(([label,ids],i)=>'<h2>'+label.replaceAll('&','&amp;')+'</h2><p>'+examples[i]+'</p><div class="topicLinks">'+ids.map(id=>topics[id-1]).map(t=>'<a href="'+t.path+'">'+t.name.replaceAll('&','&amp;')+'</a>').join('')+'</div>').join('')
 const pages=[
  ...guidesData.map(([slug,title,desc,body])=>[slug,title,desc,body+guideLinks]),
- ['categories','Browse GitHub categories','Explore 67 categories of AI skills and GitHub repositories, from game development and web design to data analysis and automation.','<p>Choose a category to compare agent skills and repositories. Open the live catalog for filters, ratings and more results.</p><div class="topicLinks">'+directory+'</div>'+guideLinks],
+ ['categories','Browse GitHub categories','Explore 67 categories of AI skills and GitHub repositories, from game development and web design to data analysis and automation.','<p>Choose a category to compare agent skills and repositories. Open the live catalog for filters, ratings and more results.</p>'+grouped+guideLinks],
  ['privacy','Privacy policy','How Skillon handles browser settings, project files, GitHub login, analytics, ratings, retention and your privacy choices.',privacy],
  ['dpdp','India DPDP notice','How to contact Skillon about access, correction, erasure, nomination, consent withdrawal and grievances under India’s DPDP framework.',dpdp],
  ['contact','Contact Skillon','Get help with Skillon, correct a listing, or send a privacy request or grievance to the site operator.',contactPage],
@@ -20,7 +34,7 @@ const pages=[
 ]
 for(const [slug,title,desc,body,hide] of pages)save(slug+'.html',page('/'+slug,title,desc,body,hide))
 const links=topics.filter(x=>[1,2,7,18,25,42,40,34].includes(x.id)).map(t=>'<a href="'+t.path+'">'+t.name.replaceAll('&','&amp;')+'</a>').join('')
-const guides='<div id="browseGuides"><h2>GitHub projects and AI agent skills by topic</h2><p>Browse open-source tools, read instructions, compare community ratings and build a stack for Claude Code, Codex or Gemini CLI. In Studio, describe an idea or inspect project files locally to match tools to your next task.</p><div class="topicLinks">'+links+'<a href="/categories">All '+topics.length+' categories</a></div>'+guideLinks+'<img src="/cover.webp" width="600" height="315" loading="lazy" decoding="async" alt="Skillon catalog for finding GitHub projects and agent skills"></div>'
+const guides='<div id="browseGuides">'+answers.intro+'<h2>GitHub projects and AI agent skills by topic</h2><p>Browse open-source tools, read instructions, compare community ratings and build a stack for Claude Code, Codex or Gemini CLI. In Studio, describe an idea or inspect project files locally to match tools to your next task.</p><div class="topicLinks">'+links+'<a href="/categories">All '+topics.length+' categories</a></div>'+guideLinks+'<img src="/cover.webp" width="600" height="315" loading="lazy" decoding="async" alt="Skillon catalog for finding GitHub projects and agent skills"></div>'
 // Compute the static topic index once per build instead of on every visitor's device.
 const {resourceCategories}=require('./public/categories.js')
 const catalog=JSON.parse(fs.readFileSync('public/catalog.json','utf8'))
@@ -29,7 +43,7 @@ save('catalog.json',JSON.stringify(catalog))
 const html=fs.readFileSync('public/index.html','utf8')
  .replace(/let data=\[.*?\],mode=false/,()=> 'let data='+JSON.stringify(catalog.rows.slice(0,48)).replaceAll('<','\\u003c')+',mode=false')
  .replace('<meta charset="utf-8">','<meta charset="utf-8"><link rel="preload" href="/catalog.json" as="fetch" crossorigin>')
- .replace(/<title>[^<]+<\/title>/,()=>head('/','Find AI Agent Skills & GitHub Repositories | Skillon','Find GitHub repositories and agent skills for Claude Code, Codex and Gemini CLI. Search by task, inspect project files and compare tools in Skillon Studio.'))
+ .replace(/<title>[^<]+<\/title>/,()=>head('/','GitHub Repository & AI Agent Skill Finder | Skillon','Find GitHub repositories and agent skills for Claude Code, Codex and Gemini CLI. Search by task, inspect project files and compare tools in Skillon Studio.'))
  .replace('<svg id="land"','<svg aria-hidden="true" id="land"')
  .replace('<svg width="36"','<svg aria-hidden="true" width="36"')
  .replace('<svg width="23"','<svg aria-hidden="true" width="23"')

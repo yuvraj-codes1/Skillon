@@ -1,5 +1,7 @@
 # Skillon
 
+[Open Skillon](https://skillon-beryl.vercel.app/) · [Browse 67 categories](https://skillon-beryl.vercel.app/categories) · [Install an agent skill](https://skillon-beryl.vercel.app/install-ai-agent-skills) · [How discovery works](https://skillon-beryl.vercel.app/how-skillon-ranks-resources)
+
 **Find GitHub repositories and AI agent skills for the project you want to build.**
 
 Skillon helps you turn a project idea into a shortlist of tools. Describe your idea in Studio, inspect the recommendations, and save the skills and repositories you want to try. The bundled catalog shows **10,862 distinct listings across 67 categories** after grouping repeated skill names. Daily GitHub Actions scans expand the catalog with new repositories and SKILL.md files.

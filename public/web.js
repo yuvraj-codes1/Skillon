@@ -154,7 +154,7 @@ function discovery({catalog,library,extra,snapshots,safeRepo,digest,category,sav
  return async(url,options={})=>{
  const {pathname,searchParams:params}=new URL(url,location.href)
  if(pathname==='/catalog'){
- const result=await catalogWeb(options.onBase)
+ const result=await catalogWeb(options.onBase,options.knownFeed)
  // A search started during refresh can contribute new rows until it finishes.
  while(document.querySelector('dialog[open]')||$('find').disabled)await new Promise(resolve=>setTimeout(resolve,300))
  if(!additions.size)return result

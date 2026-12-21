@@ -22,6 +22,7 @@
  }
  const getConsent=()=>{try{return localStorage.getItem(preference)}catch{return 'no'}}
  const enable=()=>{
+ window['ga-disable-'+ga]=false
  window.dataLayer=window.dataLayer||[]
  function gtag(){window.dataLayer.push(arguments)}
  gtag('consent','default',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'})
@@ -44,7 +45,7 @@
  if(answer==='no')clearGA()
  $id('consentPrompt')?.remove()
  dialog.close()
- if(choice!==answer&&choice==='yes')location.reload()
+ if(answer==='no'&&window.dataLayer)location.reload()
  else if(answer==='yes'&&!window.dataLayer&&location.pathname!=='/contact')enable()
  })
  }

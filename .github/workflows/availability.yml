@@ -15,7 +15,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base=https://skillon-beryl.vercel.app
+          base=https://getskillon.vercel.app
           get() { curl -fsS --retry 2 --max-time 20 "$1"; }
           get "$base/" > index.html
           grep -q 'skillon-archive' index.html

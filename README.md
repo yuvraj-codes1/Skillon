@@ -1,6 +1,6 @@
 # Skillon
 
-[Open Skillon](https://skillon-beryl.vercel.app/) · [Browse 67 categories](https://skillon-beryl.vercel.app/categories) · [Install an agent skill](https://skillon-beryl.vercel.app/install-ai-agent-skills) · [How discovery works](https://skillon-beryl.vercel.app/how-skillon-ranks-resources)
+[Open Skillon](https://getskillon.vercel.app/) · [Browse 67 categories](https://getskillon.vercel.app/categories) · [Install an agent skill](https://getskillon.vercel.app/install-ai-agent-skills) · [How discovery works](https://getskillon.vercel.app/how-skillon-ranks-resources)
 
 **Find GitHub repositories and AI agent skills for the project you want to build.**
 

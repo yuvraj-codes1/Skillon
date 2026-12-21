@@ -225,7 +225,7 @@ async function loadCatalog(force,knownFeed){
   $('sync').textContent='↻ Updating live results…'
  }})
  feedVersion=result.feed?.version??feedVersion;showFeed(result.feed)
- Archive.show(result.rows);data=result.rows;repoOptions();updateFolders();window.dispatchEvent(new Event('catalogready'));openDeepLink(true);rev=result.rev||''
+ Archive.show(result.rows,result.applied);data=result.rows;repoOptions();updateFolders();window.dispatchEvent(new Event('catalogready'));openDeepLink(true);rev=result.rev||''
  lastSync=Date.now()
  $('sync').textContent='↻ '+(result.feed?.version?'Catalog updated':'Published catalog')+' · '+new Date(result.feed?.version||result.stamp).toLocaleTimeString()
  }catch{$('sync').textContent=location.protocol==='file:'?'Run Skillon.cmd to connect':'↻ Offline · Retry'}

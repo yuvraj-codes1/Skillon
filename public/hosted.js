@@ -95,7 +95,9 @@ async function catalogWeb(onBase,knownFeed){
  rows.set(key,{...prev,...d,key,fresh:Date.now()-d.checkedAt<86400000,categoryIds:[...new Set([...(prev.categoryIds||[]),...d.categoryIds])]})
  ids.set(d.githubId,key);names.set(name,key)
  }
- const combined=Archive.combine([...rows.values()],(await archive).rows)
+ const initial=await archive
+ const applied=Archive.latest||initial
+ const combined=Archive.combine([...rows.values()],applied.rows)
  // Keep input and scrolling responsive while indexing new discoveries.
  let start=performance.now()
  for(let i=0;i<combined.length;i++){
@@ -106,7 +108,7 @@ async function catalogWeb(onBase,knownFeed){
    start=performance.now()
   }
  }
- return {...result,rows:combined}
+ return {...result,rows:combined,applied}
 }
 async function hostedRequest(url,options={}){
  const u=new URL(url,location.href)

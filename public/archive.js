@@ -1,6 +1,6 @@
 'use strict'
 const Archive=(()=>{
- let snapshot
+ let snapshot,displayed
  const source=document.querySelector('meta[name="skillon-archive"]')?.content
  let pending,checked=0
  async function read(url,remote){
@@ -29,7 +29,7 @@ const Archive=(()=>{
   if(pending){
    const task=pending
    task.then(function refresh(){
-    if(!snapshot?.remote||snapshot===current||current?.remote&&snapshot.stats.at===current.stats.at)return
+    if(!snapshot?.remote||snapshot===current||snapshot===displayed||current?.remote&&snapshot.stats.at===current.stats.at)return
     if($('sync').disabled||document.querySelector('dialog[open]'))return setTimeout(refresh,500)
     sync()
    })
@@ -50,7 +50,9 @@ const Archive=(()=>{
   }
   return result
  }
- function show(rows){
+ function show(rows,source=displayed){
+  displayed=source
+  const snapshot=displayed
   const stats=snapshot?.stats
   $('scanInfo').textContent=stats?[(snapshot.remote?'GitHub Actions':'Bundled scan'),new Date(stats.at).toLocaleDateString(),stats.scanned+' results checked',stats.added+' added ('+stats.skills+' skills)',stats.trees+' trees inspected',stats.skipped+' repeat skills skipped',stats.topics.toLocaleString()+' topics queued',stats.failed?stats.failed+' requests failed':''].filter(Boolean).join(' · '):'Discovery history unavailable'
   const counts=new Map()
@@ -66,7 +68,7 @@ const Archive=(()=>{
   $('tagFilter').oninput=()=>{suggest();render()}
   suggest()
  }
- return {load,combine,show}
+ return {load,combine,show,get latest(){return snapshot}}
 })()
 function discoveryView(items){
  const v=$('lens').value,topic=$('tagFilter').value.toLowerCase().trim()

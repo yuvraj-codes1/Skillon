@@ -31,6 +31,14 @@ const CatalogTerms=(()=>{
   }
   return hits
  }
- return {hash,words,terms,overlap}
+ function relevance(d,phrase){
+  const clean=s=>s.toLowerCase().replace(/[-_]/g,' ')
+  const name=clean(d.name)
+  if(name===phrase||clean(d.slug||(d.t===2?d.repo.split('/').pop():''))===phrase)return 4
+  if(name.startsWith(phrase+' '))return 3
+  if(name.includes(phrase))return 2
+  return d.topics?.some(t=>clean(t)===phrase)?1:0
+ }
+ return {hash,words,terms,overlap,relevance}
 })()
 if(typeof module!=='undefined')module.exports=CatalogTerms

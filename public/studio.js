@@ -874,7 +874,9 @@ function searchMeaning(immediate=false){
  .replace(/\b(?:talk|chat) (?:with|to) (?:my |a )?pdfs?\b/gi,'PDF chatbot retrieval')
  const result=await aiRequest('semantic',{idea:expanded},ctrl.signal).catch(()=>null)
  if(!current())return
- const plan=makePlan(expanded,data,result||{matches:[]},'both',account.ratings||{})
+ const fresh=[]
+ const plan=await CatalogJobs.plan(expanded,result||{matches:[]},'both',null,ctrl.signal,fresh)
+ if(!current())return
  const ranks=new Map()
  const put=(d,rank)=>ranks.set(d.key,Math.max(ranks.get(d.key)||0,rank))
  const intent=interpret(expanded)
@@ -887,6 +889,10 @@ function searchMeaning(immediate=false){
  if(specific.has('schedule')&&/\bbook(s)?\b/.test(label)&&!/(booking|appointment|calendar|schedule)/.test(label))return false
  if(specific.has('receipt')&&/\b(bug|agent|decision)\b/.test(label))return false
  return ![...intent.excluded].some(w=>tokens(d.name+' '+d.repo+' '+d.desc).includes(w))
+ }
+ for(const {d,score,direct,exact} of fresh){
+  if(!relevant(d)||!overlap(d))continue
+  if(exact||direct>=Math.min(2,specific.size)&&score>=.65)put(d,(exact?150:35)+score*32)
  }
  for(const step of plan.need)for(const d of step.items)if(relevant(d))put(d,(step.optional?30:85)+Math.min(5,overlap(d))*8)
  for(const x of candidates)if(relevant(x.d)&&overlap(x.d)>0&&x.direct.some(w=>specific.has(w)))put(x.d,18+Math.min(5,overlap(x.d))*7+Math.min(10,x.score/5))
@@ -906,6 +912,7 @@ function searchMeaning(immediate=false){
  render()
  },immediate?0:310)
 }
+window.addEventListener('catalogready',()=>{if(window.meaning||$('meaningStatus').textContent.startsWith('Finding related'))searchMeaning(true)})
 $('query').addEventListener('input',()=>searchMeaning())
 $('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchMeaning(true)}})
 

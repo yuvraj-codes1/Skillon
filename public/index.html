@@ -59,8 +59,8 @@ if(lens){
 }
 else if(matches||$('sort').selectedIndex)items.sort([(a,b)=>(matches?.get(b.key)||0)-(matches?.get(a.key)||0),(a,b)=>(b.stars||0)-(a.stars||0),(a,b)=>rating(b)-rating(a),(a,b)=>(account.ratings[b.key]?.avg||0)-(account.ratings[a.key]?.avg||0),(a,b)=>a.name.localeCompare(b.name)][$('sort').selectedIndex])
 else if(words[0]){
- const q=words.join(" "),groups=[[],[],[]]
- for(const d of items){const title=d.name.toLowerCase().replace(/[-_]/g," ");groups[title===q?0:title.includes(q)?1:2].push(d)}
+ const q=words.join(" "),groups=[[],[],[],[],[]]
+ for(const d of items)groups[4-CatalogTerms.relevance(d,q)].push(d)
  items=groups.flat()
 }
 const nouns=items.length===1?['resource','skill','repository']:['resources','skills','repositories']

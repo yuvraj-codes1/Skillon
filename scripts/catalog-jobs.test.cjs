@@ -3,7 +3,7 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path')
 const source=f=>fs.readFileSync(path.join(__dirname,'..','public',f+'.js'),'utf8')
 function worker(){
  const ctx=vm.createContext({onmessage:null,importScripts(){},Blob,Response,AbortSignal,crypto:globalThis.crypto,DecompressionStream,setTimeout,fetch:async()=>{throw Error('offline')}})
- for(const name of ['categories','discovery','insights','catalog-worker'])vm.runInContext(source(name),ctx)
+ for(const name of ['catalog-terms','categories','discovery','insights','catalog-worker'])vm.runInContext(source(name),ctx)
  return ctx
 }
 const query={count:256,words:[],filters:['','','',''],ranks:new Map(),ratings:new Map(),now:Date.now(),type:0,cat:0,lens:''}
@@ -39,4 +39,31 @@ test('export preserves CSV quoting, prevents formulas and rejects incomplete sna
  await assert.rejects(w.download({q:query,keys:[0]}),/offline/)
  w.begin()
  await assert.rejects(w.download({q:query,keys:[0]}),/Incomplete/)
+})
+test('search and Studio rank new terms, update specificity and discard replaced snapshots',async()=>{
+ const w=worker()
+ const studioSource=source('studio')
+ vm.runInContext(studioSource.slice(studioSource.indexOf('const stop=new Set('),studioSource.indexOf('const families=')),w)
+ const row=name=>({...example,key:'test/'+name,repo:'test/'+name,name,topics:[]})
+ const ask=(channel,words,excluded=[],count=0)=>w.studio({channel,kind:'both',count,main:new Set(words),expanded:new Set(),excluded:new Set(excluded),hints:new Set()})
+ w.seed({reset:true,rows:[row('telemetry')]})
+ assert.equal((await ask('search',['quasarflux'])).length,0)
+ w.seed({reset:false,rows:[row('quasarflux'),row('quasarflux-azure'),...Array.from({length:100},(_,i)=>row('telemetry-'+i))]})
+ for(const channel of ['search','plan']){
+  const found=await ask(channel,['quasarflux','telemetry'],['azure'])
+  assert.equal(found[0].d.key,'test/quasarflux')
+  assert(!found.some(x=>x.d.key.includes('azure')))
+  assert.equal((await ask(channel,['quasarflux']))[0].exact,true)
+ }
+ w.seed({reset:true,rows:[row('telemetry')]})
+ assert.equal((await ask('plan',['quasarflux'])).length,0)
+ w.index=async()=>({count:256})
+ w.scan=async(m,visit)=>visit(row('quasarflux'))
+ const [search,plan]=await Promise.all(['search','plan'].map(ch=>ask(ch,['quasarflux'],[],256)))
+ for(const list of [search,plan])assert.equal(list[0].d.key,'test/quasarflux')
+})
+test('exact names, prefixes, partial titles and topics outrank incidental mentions',()=>{
+ const w=worker(),q={...query,words:['python']}
+ const ranks=['python','python-tools','learn-python','alpha','beta'].map((name,i)=>w.weight({...example,name,topics:i===4?[]:['python']},q))
+ assert.deepEqual(ranks,[4,3,2,1,0])
 })

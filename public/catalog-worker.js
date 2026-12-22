@@ -1,5 +1,5 @@
 'use strict'
-importScripts('/categories.js','/discovery.js','/insights.js','/catalog-language.js')
+importScripts('/catalog-terms.js','/categories.js','/discovery.js','/insights.js','/catalog-language.js')
 const types=['All resources','AI Agent Skills','Repositories']
 const root='https://raw.githubusercontent.com/yuvraj-codes1/Skillon/skillon-data/blocks/'
 const blocks=new Map(),inflight=new Map()
@@ -49,7 +49,7 @@ async function page(m,n){
  inflight.set(sha,job)
  try{return await job}finally{inflight.delete(sha)}
 }
-let generation=0,planGeneration=0
+let generation=0
 async function scan(m,visit,current){
  let next=0
  await Promise.all(Array.from({length:6},async()=>{
@@ -81,8 +81,7 @@ function weight(d,q){
  if(q.sort===2||q.sort===3)return q.ratings.get(d.key)||0
  if(q.semantic)return q.ranks.get(d.key)||0
  if(!q.words.length)return 0
- const name=d.name.toLowerCase().replace(/[-_]/g,' '),phrase=q.words.join(' ')
- return name===phrase?2:name.includes(phrase)?1:0
+ return CatalogTerms.relevance(d,q.words.join(' '))
 }
 function compare(a,b){return typeof a==='string'?a.localeCompare(b):b-a}
 async function select(q,current){
@@ -167,13 +166,36 @@ async function download({q,keys}){
  parts.push(buffer)
  return new Blob(parts,{type:'text/csv;charset=utf-8'})
 }
-async function studio({count,main,expanded,excluded,hints,kind}){
- const rev=++planGeneration,m=await index(count)
- const best=[[],[],[]],named=[]
- await scan(m,d=>{
+// One posting per distinct word per resource. Keep the in-memory index bounded
+// to the active directory, with archived terms retained only while pages are hot.
+let postings=new Map(),seedSize=0
+const terms=new WeakMap(),rounds={plan:0,search:0}
+function labels(d){
+ if(!terms.has(d))terms.set(d,tokens([d.name,d.slug,d.repo.split('/').pop(),...(d.topics||[])].join(' ')))
+ return terms.get(d)
+}
+function seed({reset,rows}){
+ if(reset){postings=new Map();seedSize=0}
+ for(const d of rows){
+  seedSize++
+  for(const w of labels(d)){
+   if(!postings.has(w))postings.set(w,[])
+   postings.get(w).push(d)
+  }
+ }
+}
+async function studio({channel='plan',count,main,expanded,excluded,hints,kind}){
+ const rev=++rounds[channel],current=()=>rev===rounds[channel]
+ const best=[[],[],[]],named=[],local=new Set(),freq=new Map()
+ for(const w of [...main,...expanded]){
+  const list=postings.get(w)||[]
+  freq.set(w,list.length)
+  for(const d of list)local.add(d)
+ }
+ function consider(d,isLocal){
   if(kind!=='both'&&d.t!==+kind)return
-  const title=new Set(tokens([d.name,d.slug,d.repo.split('/').pop(),...(d.topics||[])].join(' ')))
-  const tool=hints.has((d.slug||d.repo).toLowerCase())
+  const title=labels(d)
+  const tool=!isLocal&&hints.has((d.slug||d.repo).toLowerCase())
   let direct=0,related=0
   for(const word of title){
    if(excluded.has(word))return
@@ -181,22 +203,40 @@ async function studio({count,main,expanded,excluded,hints,kind}){
    else if(expanded.has(word))related++
   }
   if(!direct&&!related&&!tool)return
-  const detail=tokens(d.summary||d.desc||'')
+  const detail=tokens([d.summary,d.desc].join(' '))
   if(detail.some(w=>excluded.has(w)))return
   const evidence=detail.filter(w=>main.has(w)).length
-  const rank=direct*5+related+evidence*.6+direct/Math.max(1,title.size)+Discovery.quality(d)*.003
-  const item={d,rank,score:Math.min(.95,.42+direct*.18+related*.04+evidence*.035)}
+  const name=tokens(d.slug||d.name)
+  const exact=!!name.length&&name.length===main.size&&name.every(w=>main.has(w))
+  const rank=direct*5+related+evidence*.6+direct/Math.max(1,title.length)+Discovery.quality(d)*.003+(exact?10:0)
+  const item={d,rank,local:isLocal,direct,exact,score:Math.min(.95,.42+direct*.18+related*.04+evidence*.035+(exact?.24:0))}
   if(tool)named.push(item)
   else{
    const list=best[d.t]
    list.push(item)
-   if(list.length>=160){list.sort((a,b)=>b.rank-a.rank);list.length=80}
+   if(list.length>=640){list.sort(compareRank);list.length=320}
   }
- },()=>rev===planGeneration)
- if(rev!==planGeneration)throw Error('Superseded')
- return named.concat(...best.map(list=>list.sort((a,b)=>b.rank-a.rank).slice(0,80)))
+ }
+ function compareRank(a,b){return b.rank-a.rank||a.d.key.localeCompare(b.d.key)}
+ if(count){
+  const m=await index(count)
+  await scan(m,d=>{
+   for(const w of labels(d))if(freq.has(w))freq.set(w,freq.get(w)+1)
+   consider(d,false)
+  },current)
+ }
+ if(!current())throw Error('Superseded')
+ for(const d of local)consider(d,true)
+ // Recompute specificity from this snapshot even when the vector model hasn't changed.
+ for(const list of best)for(const item of list){
+  let boost=0
+  for(const w of labels(item.d))if(main.has(w))boost+=Math.min(1,Math.log((1+seedSize+count)/(1+freq.get(w)))/8)
+  item.rank+=boost*2
+  item.score=Math.min(.98,item.score+boost*.085)
+ }
+ return named.concat(...best.map(list=>list.sort(compareRank).slice(0,80))).map(x=>x.local?{...x,d:{key:x.d.key}}:x)
 }
 onmessage=async({data:{id,op,args}})=>{
- try{postMessage({id,result:await ({directory,studio,begin,append,download})[op](args)})}
+ try{postMessage({id,result:await ({directory,studio,seed,begin,append,download})[op](args)})}
  catch{postMessage({id,error:true})}
 }

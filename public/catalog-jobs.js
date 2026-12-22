@@ -16,7 +16,7 @@ const CatalogJobs=(()=>{
     for(const p of pending.values())p.reject(Error('Worker failed'))
     pending.clear()
     worker?.terminate()
-    worker=null
+    worker=null;seeded=null
    }
   }
   return new Promise((resolve,reject)=>{
@@ -35,8 +35,7 @@ const CatalogJobs=(()=>{
    if(q.sort===2||q.sort===3)return q.ratings.get(d.key)||0
    if(q.semantic)return q.ranks.get(d.key)||0
    if(!phrase)return 0
-   const title=d.name.toLowerCase().replace(/[-_]/g,' ')
-   return title===phrase?2:title.includes(phrase)?1:0
+   return CatalogTerms.relevance(d,phrase)
   })
  }
  function directory(items,offset,limit,words,matches,signature){
@@ -107,13 +106,29 @@ const CatalogJobs=(()=>{
   }catch{$('notice').textContent='Export could not finish. Please retry when connected.'}
   finally{button.disabled=false}
  }
- async function plan(idea,result,kind,inspection,signal){
+ // Index only public catalog fields. Rebuild whenever discovery replaces the snapshot.
+ let seeded
+ function prepare(snapshot){
+  if(seeded?.size===snapshot.length&&snapshot.every((d,i)=>seeded.snapshot[i]===d))return seeded.job
+  const entry=seeded={snapshot,size:snapshot.length}
+  entry.job=(async()=>{
+   for(let start=0;start<entry.size;start+=1024){
+    if(entry!==seeded)throw Error('Catalog changed')
+    const rows=snapshot.slice(start,start+1024).map(({key,name,slug,repo,t,topics,desc,summary,stars})=>({key,name,slug,repo,t,topics,desc,summary,stars}))
+    await run('seed',{reset:start===0,rows})
+    await yieldCatalog()
+   }
+   if(entry!==seeded)throw Error('Catalog changed')
+  })().catch(e=>{if(entry===seeded)seeded=null;throw e})
+  return entry.job
+ }
+ async function plan(idea,result,kind,inspection,signal,relatedMatches){
   const count=CatalogPages.count(0,0)
   const hints=new Set()
   const local=data.filter(d=>!CatalogPages.remote.has(d))
   const ratings=account.ratings||{}
   const fallback=makePlan(idea,local,result,kind,ratings,inspection,hints)
-  if(!count||signal.aborted)return fallback
+  if(!local.length||signal.aborted)return fallback
   const {main,expanded,excluded}=interpret(idea)
   try{
    const neighbors=new Map()
@@ -125,10 +140,17 @@ const CatalogJobs=(()=>{
     }
    }
    const related=new Set([...expanded.keys(),...[...neighbors].filter(([,v])=>v>1.5).map(([w])=>w)])
-   const found=await run('studio',{count,kind,hints,main:new Set(main),expanded:related,excluded})
+   await prepare(local)
    if(signal.aborted)return fallback
-   const rows=found.map(x=>CatalogPages.remember(x.d))
-   const scores=found.map(x=>[x.d.key,x.score])
+   const found=await run('studio',{channel:relatedMatches?'search':'plan',count,kind,hints,main:new Set(main),expanded:related,excluded})
+   if(signal.aborted)return fallback
+   const rows=[]
+   for(const x of found){
+    if(x.local)x.d=lookup.get(x.d.key)
+    else rows.push(CatalogPages.remember(x.d))
+   }
+   if(relatedMatches)relatedMatches.push(...found.filter(x=>x.d&&x.direct))
+   const scores=found.filter(x=>x.d).map(x=>[x.d.key,x.score])
    return makePlan(idea,local.concat(rows),{matches:[...(result.matches||[]),scores]},kind,ratings,inspection)
   }catch{
    if(!signal.aborted)githubStatus='Archive temporarily unavailable. Using local matches.'

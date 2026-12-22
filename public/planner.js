@@ -1,6 +1,6 @@
 'use strict'
 // Each step describes a deliverable. Names below are lookup hints, never fabricated results.
-function makePlan(idea,rows,semantic,kind,ratings={},inspection=null){
+function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=null){
  const clean=idea.toLowerCase().replace(/[-_]/g,' ').replace(/\s+/g,' ')
  const excluded=new Set()
  const text=clean.replace(/\b(?:without|except|excluding|avoid|no|not|don't use|do not use)\s+(?:using |any )?([a-z0-9.]+)/g,(_,word)=>{excluded.add(word.replace(/\.$/,''));return ''})
@@ -30,6 +30,7 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null){
  const quality=d=>(scores.get(d.key)||0)*10+Math.min(1,(ratings[d.key]?.count||0)/8)*(ratings[d.key]?.avg||0)*.2+(d.summary?1.6:0)+(d.project?1:0)+Math.log10(1+(d.stars||0))*.12+(ratings[d.key]?.avg||0)*.1
  function add(label,skillHints,repoHints,why,how,optional=false){
  if(need.some(n=>n.label===label))return
+ if(hintsOut)for(const k of (skillHints+" "+repoHints).split(" "))if(k)hintsOut.add(k.toLowerCase())
  const candidates=[]
  for(const [type,hints] of [[1,skillHints],[2,repoHints]]){
  if(kind!=='both'&&type!==+kind)continue

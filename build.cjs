@@ -61,6 +61,11 @@ const secured=html.replace(/<script>([\s\S]*?)<\/script>/g,(_,source)=>{
 })
 if(asset!==2||/\son\w+="/.test(secured))throw Error('Unexpected inline script or handler')
 save('index.html',secured)
+// Keep the worker's token normalization identical to Studio without loading the UI.
+const studio=fs.readFileSync('public/studio.js','utf8')
+const language=studio.slice(studio.indexOf('const stop=new Set('),studio.indexOf('const families='))
+if(!language.includes('function tokens('))throw Error('Missing Studio token definitions')
+save('catalog-language.js',language)
 save('studio.js',fs.readFileSync('public/studio.js','utf8').replace("local('autoGithub',true)","local('autoGithubConsentV1',false)").replace("keep('autoGithub',autoGithub)","keep('autoGithubConsentV1',autoGithub)").replaceAll('<h1>','<h2 class="studioHeading">').replaceAll('</h1>','</h2>'))
 fs.appendFileSync(out+'studio.css','\n#panel .studioHeading{font-size:clamp(30px,4vw,48px);margin:0 0 12px;line-height:1.12;letter-spacing:-1.3px}\n')
 const paths=['/',...pages.filter(x=>!x[4]).map(x=>'/'+x[0]),...topics.map(t=>t.path)]

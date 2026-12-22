@@ -108,7 +108,12 @@ const Archive=(()=>{
   $('tagFilter').oninput=()=>{suggest();render()}
   suggest()
  }
- return {changed,load,combine,show,topicOptions,get latest(){return snapshot}}
+ return {changed,load,combine,show,topicOptions,get latest(){return snapshot},async settled(){
+  await pending
+  if(syncTask)await syncTask
+  if(snapshot?.remote&&displayed!==snapshot)await sync(false,null,true)
+  return !source||!!displayed?.remote
+ }}
 })()
 function discoveryView(items){
  const v=$('lens').value,topic=$('tagFilter').value.toLowerCase().trim()

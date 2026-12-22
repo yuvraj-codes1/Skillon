@@ -264,10 +264,11 @@ async function analyzeIdea(){
  const current=()=>!ctrl.signal.aborted&&round===requestId&&view===0
  setAI({phase:'thinking',title:'Checking project requirements…',hint:'Matching the different parts of your idea against the local catalog.'})
  try{
- const result=await aiRequest('semantic',{idea},ctrl.signal)
+ const result=await aiRequest('semantic',{idea},ctrl.signal).catch(()=>({matches:[]}))
  if(!current())return
  activeSemantic=result
- const plan=makePlan(idea,data,result,filter,account.ratings||{},inspection)
+ const plan=await CatalogJobs.plan(idea,result,filter,inspection,ctrl.signal)
+ if(!current())return
  projectPlan=plan;found=makeRows(plan)
  analysisState={phase:'done',title:'Your project plan',duration:performance.now()-start}
  paint()
@@ -329,7 +330,8 @@ action('deeper',async()=>{
  if(!el.isConnected||round!==id)return
  const semantic=await aiRequest('semantic',{idea:q},ctrl.signal)
  if(!el.isConnected||round!==id)return
- const suggestions=makePlan(idea+'. '+q+'. '+exclusions,data,semantic,filter,account.ratings||{})
+ const suggestions=await CatalogJobs.plan(idea+'. '+q+'. '+exclusions,semantic,filter,null,ctrl.signal)
+ if(!el.isConnected||round!==id)return
  for(const n of suggestions.need){
  if(n.optional||projectPlan.need.some(m=>m.label===n.label)||next.some(m=>m.label==='Consider · '+n.label))continue
  const items=n.items.filter(d=>!seen.has(resourceId(d)))

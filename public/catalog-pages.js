@@ -102,5 +102,5 @@ const CatalogPages=(()=>{
   if(kind!=='both')words.unshift('t:'+kind)
   return (await load(words,0,8,AbortSignal.any([signal,AbortSignal.timeout(2500)]))).rows
  }
- return {use,search,count,byKey,restore,remote,suggestions,get:k=>cards.get(k)}
+ return {use,remember,search,count,byKey,restore,remote,suggestions,get:k=>cards.get(k)}
 })()

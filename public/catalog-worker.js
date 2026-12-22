@@ -1,0 +1,202 @@
+'use strict'
+importScripts('/categories.js','/discovery.js','/insights.js','/catalog-language.js')
+const types=['All resources','AI Agent Skills','Repositories']
+const root='https://raw.githubusercontent.com/yuvraj-codes1/Skillon/skillon-data/blocks/'
+const blocks=new Map(),inflight=new Map()
+let manifest,last
+const cache=typeof caches==='undefined'?null:caches.open('skillon-verified-pages-v1').catch(()=>null)
+async function read(url){
+ const r=await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(20000)})
+ if(!r.ok)throw Error('Catalog unavailable')
+ return r
+}
+async function index(count){
+ if(manifest?.count===count)return manifest
+ const m=await (await read(root+'index.json?size='+count)).json()
+ if(m.v!==1||m.count!==count||m.blocks.length*256!==count)throw Error('Archive changed')
+ manifest=m
+ return m
+}
+async function decode(r,sha){
+ const bytes=await r.arrayBuffer()
+ const hash=await crypto.subtle.digest('SHA-256',bytes)
+ if(Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')!==sha)throw Error('Bad catalog block')
+ const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+ const records=await new Response(stream).json()
+ if(records.length!==256)throw Error('Missing rows')
+ return {records,bytes}
+}
+async function page(m,n){
+ const sha=m.blocks[n]
+ if(!/^[0-9a-f]{64}$/.test(sha))throw Error('Invalid revision')
+ if(blocks.has(sha))return blocks.get(sha)
+ if(inflight.has(sha))return inflight.get(sha)
+ const job=(async()=>{
+  const url=root+'page-'+n+'.gz?v='+sha
+  const store=await cache
+  const hit=await store?.match(url).catch(()=>null)
+  let result=hit&&await decode(hit,sha).catch(()=>null)
+  if(!result){
+   for(let attempt=0;attempt<2;attempt++){
+    try{result=await decode(await read(url),sha);break}catch(e){if(attempt)throw e}
+   }
+   await store?.put(url,new Response(result.bytes)).catch(()=>{})
+  }
+  if(blocks.size>=96)blocks.delete(blocks.keys().next().value)
+  blocks.set(sha,result.records)
+  return result.records
+ })()
+ inflight.set(sha,job)
+ try{return await job}finally{inflight.delete(sha)}
+}
+let generation=0,planGeneration=0
+async function scan(m,visit,current){
+ let next=0
+ await Promise.all(Array.from({length:6},async()=>{
+  while(next<m.blocks.length&&current()){
+   const n=next++,rows=await page(m,n)
+   if(!current())return
+   for(let i=0;i<rows.length;i++)visit(rows[i],256*n+i)
+   if(n%8===0)await new Promise(r=>setTimeout(r,0))
+  }
+ }))
+}
+function matches(d,q){
+ const [tech,agent,minimum,stars]=q.filters
+ if(q.source&&d.repo!==q.source||q.tag&&!d.topics?.includes(q.tag))return false
+ if(q.words.length&&!q.ranks.has(d.key)){
+  const text=[d.name,d.repo,d.key,d.desc,d.summary,(d.topics||[]).join(' '),categoryNames(d),types[d.t]].join(' ').toLowerCase().replace(/[-_]/g,' ')
+  if(!q.words.every(w=>text.includes(w)))return false
+ }
+ if(stars&&!(d.stars>=+stars)||minimum&&Discovery.quality(d,q.now)<+minimum)return false
+ if(tech&&!Insights.signals(d).words.has(tech.toLowerCase())||agent&&!Insights.signals(d).names.includes(agent))return false
+ if(q.lens==='gems'&&!(d.t===2&&d.stars>0&&d.stars<50&&Discovery.quality(d,q.now)>=45))return false
+ if(+q.lens&&!(d.gains?.[q.lens]>0&&q.now-d.checkedAt<2*Discovery.day))return false
+ return true
+}
+function weight(d,q){
+ if(q.lens)return +q.lens?d.gains[q.lens]:Discovery.quality(d,q.now)
+ if(q.sort===4)return d.name
+ if(q.sort===1)return d.stars||0
+ if(q.sort===2||q.sort===3)return q.ratings.get(d.key)||0
+ if(q.semantic)return q.ranks.get(d.key)||0
+ if(!q.words.length)return 0
+ const name=d.name.toLowerCase().replace(/[-_]/g,' '),phrase=q.words.join(' ')
+ return name===phrase?2:name.includes(phrase)?1:0
+}
+function compare(a,b){return typeof a==='string'?a.localeCompare(b):b-a}
+async function select(q,current){
+ if(last?.id===q.id)return last
+ const result={id:q.id,rows:[],totals:[0,0,0],counts:categories.map(()=>0)}
+ if(!q.count)return result
+ const m=await index(q.count)
+ await scan(m,(d,id)=>{
+  if(!matches(d,q))return
+  const ids=resourceCategories(d)
+  const ok=!q.cat||ids.includes(q.cat)
+  if(ok){result.totals[0]++;result.totals[d.t]++}
+  if(q.type&&q.type!==d.t)return
+  result.counts[0]++
+  for(const i of ids)result.counts[i]++
+  if(ok)result.rows.push([id,weight(d,q)])
+ },current)
+ if(!current())throw Error('Superseded')
+ result.rows.sort((a,b)=>compare(a[1],b[1])||a[0]-b[0])
+ last=result
+ return result
+}
+// Merge two already ordered runs. Negative slots reference the local list.
+function merge(local,remote,start,end){
+ let i=0,j=0
+ const slots=[]
+ for(let pos=0;pos<end&&(i<local.length||j<remote.length);pos++){
+  const slot=j===remote.length||i<local.length&&compare(local[i],remote[j][1])<=0?~i++:remote[j++][0]
+  if(pos>=start)slots.push(slot)
+ }
+ return slots
+}
+async function directory({q,offset,size,keys}){
+ const rev=++generation
+ const result=await select(q,()=>rev===generation)
+ const order=merge(keys,result.rows,offset,offset+size)
+ const m=await index(q.count)
+ const slots=await Promise.all(order.map(async id=>id<0?id:(await page(m,id>>>8))[id%256]))
+ return {slots,counts:result.counts,totals:result.totals,total:result.rows.length}
+}
+function line(cells){
+ return cells.map(v=>'"'+String(v??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')+'\r\n'
+}
+function csv(d){
+ return line([types[d.t],d.name,d.repo,d.t===1?d.prefix+'SKILL.md':'README',categoryNames(d),'https://github.com/'+d.repo+(d.t===1?'/blob/'+d.rev+'/'+d.prefix+'SKILL.md':'')])
+}
+let exporting=[]
+function begin(){exporting=[]}
+function append(rows){for(const row of rows)exporting.push(csv(row))}
+async function download({q,keys}){
+ const local=exporting
+ exporting=[]
+ if(local.length!==keys.length)throw Error('Incomplete export')
+ // Unfiltered exports can be streamed in storage order without sorting or retaining archive rows.
+ if(!q.sort&&!q.lens&&!q.semantic&&!q.words.length&&!q.source&&!q.tag&&!q.filters.some(Boolean)){
+  const parts=['\ufeff',line(['Type','Name','Repository','Path','Category','URL']),new Blob(local)]
+  if(q.count){
+   const m=await index(q.count)
+   for(let n=0;n<m.blocks.length;n+=6){
+    const group=await Promise.all(m.blocks.slice(n,n+6).map((_,i)=>page(m,n+i)))
+    for(const rows of group)parts.push(new Blob(rows.filter(d=>(!q.type||q.type===d.t)&&(!q.cat||resourceCategories(d).includes(q.cat))).map(csv)))
+   }
+  }
+  return new Blob(parts,{type:'text/csv;charset=utf-8'})
+ }
+ const result=await select(q,()=>true)
+ const parts=['\ufeff',line(['Type','Name','Repository','Path','Category','URL'])]
+ const archive=[]
+ // Serialize each block once even for alphabetical sorts spanning many blocks.
+ if(result.rows.length){
+  const m=await index(q.count)
+  const needed=new Uint8Array(m.count)
+  for(const [id] of result.rows)needed[id]=1
+  await scan(m,(d,id)=>{if(needed[id])archive[id]=csv(d)},()=>true)
+ }
+ let buffer=''
+ for(const id of merge(keys,result.rows,0,keys.length+result.rows.length)){
+  buffer+=id<0?local[~id]:archive[id]
+  if(id>=0)archive[id]=null
+  if(buffer.length>262144){parts.push(new Blob([buffer]));buffer=''}
+ }
+ parts.push(buffer)
+ return new Blob(parts,{type:'text/csv;charset=utf-8'})
+}
+async function studio({count,main,expanded,excluded,hints,kind}){
+ const rev=++planGeneration,m=await index(count)
+ const best=[[],[],[]],named=[]
+ await scan(m,d=>{
+  if(kind!=='both'&&d.t!==+kind)return
+  const title=new Set(tokens([d.name,d.slug,d.repo.split('/').pop(),...(d.topics||[])].join(' ')))
+  const tool=hints.has((d.slug||d.repo).toLowerCase())
+  let direct=0,related=0
+  for(const word of title){
+   if(excluded.has(word))return
+   if(main.has(word))direct++
+   else if(expanded.has(word))related++
+  }
+  if(!direct&&!related&&!tool)return
+  const detail=tokens(d.summary||d.desc||'')
+  if(detail.some(w=>excluded.has(w)))return
+  const evidence=detail.filter(w=>main.has(w)).length
+  const rank=direct*5+related+evidence*.6+direct/Math.max(1,title.size)+Discovery.quality(d)*.003
+  const item={d,rank,score:Math.min(.95,.42+direct*.18+related*.04+evidence*.035)}
+  if(tool)named.push(item)
+  else{
+   const list=best[d.t]
+   list.push(item)
+   if(list.length>=160){list.sort((a,b)=>b.rank-a.rank);list.length=80}
+  }
+ },()=>rev===planGeneration)
+ if(rev!==planGeneration)throw Error('Superseded')
+ return named.concat(...best.map(list=>list.sort((a,b)=>b.rank-a.rank).slice(0,80)))
+}
+onmessage=async({data:{id,op,args}})=>{
+ try{postMessage({id,result:await ({directory,studio,begin,append,download})[op](args)})}
+ catch{postMessage({id,error:true})}
+}

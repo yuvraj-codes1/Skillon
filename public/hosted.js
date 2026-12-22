@@ -65,8 +65,8 @@ async function cloud(url,options){
  return result
 }
 const feedCache=createFeedCache(cloud)
-async function catalogWeb(onBase,knownFeed){
- const archive=Archive.load()
+async function catalogWeb(onBase,knownFeed,reuseArchive){
+ const archive=Archive.load(reuseArchive)
  const latest=knownFeed||cloud('/api/feed',{signal:AbortSignal.timeout(12000)}).catch(()=>null)
  const result=await (await fetch('/catalog.json',{signal:AbortSignal.timeout(25000)})).json()
  if(result.topicIndex?.length===result.rows.length){
@@ -97,7 +97,7 @@ async function catalogWeb(onBase,knownFeed){
  }
  const initial=await archive
  const applied=Archive.latest||initial
- const combined=Archive.combine([...rows.values()],applied.rows)
+ const combined=await Archive.combine([...rows.values()],applied.rows)
  const pending=combined.filter(d=>!classified.has(d))
  if(pending.length>500&&globalThis.Worker){
   let worker,timer

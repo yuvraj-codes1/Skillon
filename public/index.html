@@ -217,15 +217,15 @@ function showFeed(info){
  $('feedStatus').textContent=text+' · '+info.checked+' of '+info.total+' categories checked in 24 hours'
 }
 let syncTask,lastSync=0
-function sync(force=false,knownFeed){
- if(!syncTask)syncTask=loadCatalog(force,knownFeed).finally(()=>{syncTask=null})
+function sync(force=false,knownFeed,reuseArchive=false){
+ if(!syncTask)syncTask=loadCatalog(force,knownFeed,reuseArchive).finally(()=>{syncTask=null})
  return syncTask
 }
-async function loadCatalog(force,knownFeed){
+async function loadCatalog(force,knownFeed,reuseArchive){
  $('sync').disabled=true
  $('sync').textContent='↻ Syncing GitHub…'
  try{
- const result=await request('/catalog'+(force?'?refresh':''),{knownFeed,onBase:data.length>48?null:rows=>{
+ const result=await request('/catalog'+(force?'?refresh':''),{knownFeed,reuseArchive,onBase:data.length>48?null:rows=>{
   if(searchSet||document.querySelector('dialog[open]'))return
   data=rows;repoOptions();updateFolders();openDeepLink(false)
   $('sync').textContent='↻ Updating live results…'
@@ -233,7 +233,7 @@ async function loadCatalog(force,knownFeed){
  feedVersion=result.feed?.version??feedVersion;showFeed(result.feed)
  Archive.show(result.rows,result.applied);data=result.rows;repoOptions();updateFolders();window.dispatchEvent(new Event('catalogready'));openDeepLink(true);rev=result.rev||''
  lastSync=Date.now()
- $('sync').textContent='↻ '+(result.feed?.version?'Catalog updated':'Published catalog')+' · '+new Date(result.feed?.version||result.stamp).toLocaleTimeString()
+ $('sync').textContent='↻ '+(result.feed?.version?'Catalog updated':'Published catalog')+' · '+new Date(Math.max(result.feed?.version||0,result.applied?.stats?.at||0)||result.stamp).toLocaleTimeString()
  }catch{$('sync').textContent=location.protocol==='file:'?'Run Skillon.cmd to connect':'↻ Offline · Retry'}
  $('sync').disabled=false
 }
@@ -244,9 +244,10 @@ async function checkUpdates(){
  if(checking||syncTask||document.hidden||!navigator.onLine||document.querySelector('dialog[open]')||Date.now()-lastCheck<60000)return
  checking=true;lastCheck=Date.now()
  try{
-  if(Date.now()-lastSync>1800000)return await sync()
-  const info=await request('/repo-feed')
-  if(info.version>feedVersion)await sync(false,info)
+  const [info,newArchive]=await Promise.all([request('/repo-feed').catch(()=>null),Archive.changed()])
+  if(syncTask)return
+  if(!lastSync||newArchive||info?.version>feedVersion)await sync(false,info,!!lastSync)
+  else if(!info)throw Error('Feed unavailable')
   else if(info.version===feedVersion)showFeed(info)
  }catch{$('feedStatus').textContent='Showing the last catalog · retrying automatically'}
  finally{checking=false}
@@ -254,6 +255,8 @@ async function checkUpdates(){
 sync()
 setInterval(checkUpdates,300000+Math.floor(Math.random()*30000))
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastSync>300000)checkUpdates()})
+window.addEventListener('pageshow',e=>{if(e.persisted)checkUpdates()})
+document.addEventListener('close',()=>{if(Date.now()-lastCheck>=300000)checkUpdates()},true)
 window.addEventListener('online',()=>{lastCheck=0;checkUpdates()})
 const reader=$('reader'),doc=$('doc')
 let active,historyStack=[],seq=0

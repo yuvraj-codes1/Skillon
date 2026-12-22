@@ -3,21 +3,50 @@ const Archive=(()=>{
  let snapshot,displayed
  const source=document.querySelector('meta[name="skillon-archive"]')?.content
  let pending,checked=0
+ const url='https://raw.githubusercontent.com/'+source+'/skillon-data/catalog-extra.json'
+ // Discovery writes stats.at before rows. Probe only the header on unchanged polls.
+ async function changed(){
+  if(!source)return false
+  if(snapshot?.remote&&snapshot.stats.at>(displayed?.stats?.at||0))return true
+  if(pending||Date.now()-checked<60000)return false
+  try{
+   const r=await fetch(url,{headers:{Range:'bytes=0-511'},cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(15000)})
+   if(!r.ok||!r.body)throw Error()
+   const reader=r.body.getReader(),decoder=new TextDecoder()
+   let head=''
+   try{
+    while(head.length<512){
+     const {value,done}=await reader.read()
+     if(done)break
+     head+=decoder.decode(value.subarray(0,512-head.length))
+     if(/"at":[0-9]+,/.test(head))break
+    }
+   }finally{reader.cancel().catch(()=>{})}
+   const stamp=Number(head.match(/"at":([0-9]+),/)?.[1])
+   if(snapshot?.remote&&stamp&&stamp<=snapshot.stats.at)return false
+  }catch{
+   // Fall back to a regular fetch if the host blocks byte ranges.
+   if(Date.now()-checked<1800000)return false
+  }
+  if(!pending)pending=read(url,true).finally(()=>{checked=Date.now();pending=null})
+  await pending
+  return !!snapshot?.remote&&snapshot!==displayed
+ }
  async function read(url,remote){
   try{
-   const r=await fetch(url,{signal:AbortSignal.timeout(remote?90000:20000),credentials:'omit'})
+   const r=await fetch(url,{cache:remote?"no-cache":"default",signal:AbortSignal.timeout(remote?90000:20000),credentials:'omit'})
    if(!r.ok)return
    const s=await r.json()
    if(!Array.isArray(s.rows)||!Number.isFinite(s.stats?.at))return
-   if(!snapshot||snapshot.stats.at<s.stats.at||remote&&snapshot.stats.at===s.stats.at)
+   if(!snapshot||snapshot.stats.at<s.stats.at||remote&&!snapshot.remote&&snapshot.stats.at===s.stats.at)
     snapshot={...s,remote}
   }catch{/* Keep the last usable snapshot while offline. */}
  }
  // Render the bundled catalog promptly, but keep the remote fetch alive.
  // A late result triggers one refresh after the first render finishes.
- async function load(){
-  if(source&&!pending&&Date.now()-checked>60000){
-   pending=read('https://raw.githubusercontent.com/'+source+'/skillon-data/catalog-extra.json',true)
+ async function load(reuse=false){
+  if(!reuse&&source&&!pending&&Date.now()-checked>60000){
+   pending=read(url,true)
     .finally(()=>{checked=Date.now();pending=null})
   }
   if(!snapshot){
@@ -36,9 +65,16 @@ const Archive=(()=>{
   }
   return current||{rows:[]}
  }
- function combine(rows,extra){
-  const add=Discovery.index(rows),result=rows.slice()
-  for(const d of extra){
+ async function combine(rows,extra){
+  const add=Discovery.index([]),result=rows.slice()
+  let start=performance.now(),count=0
+  for(const d of rows.concat(extra)){
+   if(++count%128===0&&performance.now()-start>8){
+    if(globalThis.scheduler?.yield)await scheduler.yield()
+    else await new Promise(resolve=>setTimeout(resolve,0))
+    start=performance.now()
+   }
+   if(count<=rows.length){add(d);continue}
    if(![1,2].includes(d.t)||!(/^[\w-]+\/[\w.-]+$/.test(d.repo))||!(/^[\w./-]{1,400}$/.test(d.key))||typeof d.name!=='string'||typeof d.desc!=='string'||!Array.isArray(d.topics)||!d.topics.every(t=>/^[a-z0-9-]+$/.test(t))||!Number.isSafeInteger(d.stars))continue
    if(d.t===1&&(!/^([\w-]+\/)*$/.test(d.prefix)||!/^[\w-]+$/.test(d.slug)||!/^[a-f0-9]{40}$/.test(d.rev)))continue
    const old=add(d)
@@ -68,7 +104,7 @@ const Archive=(()=>{
   $('tagFilter').oninput=()=>{suggest();render()}
   suggest()
  }
- return {load,combine,show,get latest(){return snapshot}}
+ return {changed,load,combine,show,get latest(){return snapshot}}
 })()
 function discoveryView(items){
  const v=$('lens').value,topic=$('tagFilter').value.toLowerCase().trim()

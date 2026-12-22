@@ -16,8 +16,10 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null){
  for(const d of rows){
  if(kind!=='both'&&d.t!==+kind)continue
  const name=(d.slug||d.repo).toLowerCase()
+ if(excluded.size){
  const words=(name+' '+d.repo+' '+(d.summary||'')+' '+(d.t===2?d.desc:'')).toLowerCase().split(/[^a-z0-9.]+/)
  if([...excluded].some(w=>words.includes(w)||name.includes(w+'-')||name.includes('/'+w)))continue
+ }
  byKey.set(d.key,d)
  if(d.t===2)repos.set(name,d)
  else{
@@ -163,6 +165,15 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null){
  if(!scores.has(d.key))scores.set(d.key,.56)
  }
  }
+ }
+ // Recover named repositories and multi-term title matches even without embeddings.
+ const terms=new Set(unused.filter(w=>w.length>=4&&!/^(create|build|tool|website|free|data|app|user|system|platform|online|project|mobile|simple|design|application|support|with|using|from|that)$/.test(w)))
+ if(terms.size)for(const d of byKey.values()){
+  const name=d.repo.split('/').pop().toLowerCase()
+  const named=d.t===2&&terms.has(name)&&!/^(docs|examples|course|tutorial|awesome|server|client|website|game|search|model|dashboard)$/.test(name)
+  if(!named&&(terms.size<2||new Set(d.name.toLowerCase().split(/[^a-z0-9]+/).filter(w=>terms.has(w))).size<2))continue
+  if(named)exact.add(d.key)
+  scores.set(d.key,Math.max(scores.get(d.key)||0,named?.85:.69))
  }
  const extra=[],seen=new Set()
  for(const [k,similarity] of scores){

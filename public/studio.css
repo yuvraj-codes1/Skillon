@@ -185,3 +185,5 @@
 }
 
 #pairDialog{width:min(540px,94vw);padding:24px;line-height:1.55;overflow-wrap:anywhere}#pairCode{padding:10px;border-radius:8px;border:1px solid #a6bdae;max-width:100%}#connectPC{background:#dbeed1}#pairStatus{color:#9f3e1a}
+
+#refine{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}#refine select{width:auto;max-width:100%;font-size:14px;padding:8px;border:1px solid #abc6b5;border-radius:9px}#correction[hidden]{display:none}.evidence{margin:8px 0;font-size:14px;overflow-wrap:anywhere}.evidence summary{cursor:pointer;font-weight:600}.evidence[open] p{display:block;height:auto;max-height:none;overflow:visible}.toolinfo .minor{overflow-wrap:anywhere}

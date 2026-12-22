@@ -1,0 +1,16 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {correction,signals}=require('../public/insights.js')
+const {pages,paths}=require('../lib/resources.cjs')
+test('spelling suggestions and explicit agent signals',()=>{
+ assert.equal(correction('pyhton'),'Python')
+ assert.equal(correction('python'),'')
+ assert.deepEqual(signals({repo:'someone/Claude',name:'React'}).names,['Claude'])
+ assert.deepEqual(signals({repo:'someone/notclaude',name:'React'}).names,[])
+})
+test('guide routes are unique and resolve to catalog keys',()=>{
+ const keys=new Set(require('../public/catalog.json').rows.map(d=>d.key))
+ assert.equal(new Set(Object.values(paths)).size,100)
+ for(const key of Object.keys(paths))assert(keys.has(key))
+ assert.equal(pages.length,101)
+})

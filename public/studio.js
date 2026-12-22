@@ -285,7 +285,7 @@ function stageCard(n,i){
  const label=d.t===1?d.name:d.repo
  const detail=d.summary||(d.t===2?d.desc:'')
  const extra=detail?'<div class="minor source">'+esc(detail)+'</div>':''
- return `<div class="toolrow"><div class="toolinfo"><span class="kind">${d.t===1?'Skill':'Repository'}</span> ${btn(label,'read:'+d.key,'link')}<div class="minor">${esc(d.t===1?d.repo:'Read the README in Skillon')}${d.installed?' · Installed':''}</div>${extra}</div><div class="toolActions">${btn('Download ZIP','download:'+d.key)}${d.t===1?btn('Copy prompt','prompt:'+d.key,'link'):''}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}</div></div>`
+ return `<div class="toolrow"><div class="toolinfo"><span class="kind">${d.t===1?'Skill':'Repository'}</span> ${btn(label,'read:'+d.key,'link')}<div class="minor">${esc(d.t===1?d.repo:'Read the README in Skillon')}${d.installed?' · Installed':''}</div>${extra}<div class="minor">${esc((d.summary||d.desc||"").slice(0,175))}</div></div><div class="toolActions">${btn('Download ZIP','download:'+d.key)}${d.t===1?btn('Copy prompt','prompt:'+d.key,'link'):''}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}</div></div>`
  }).join('')
  return `<div class="stage"><div class="num">${String(i+1).padStart(2,'0')}</div><div class="stageBody"><h3>${esc(n.label)}</h3><p>${esc(n.why)}</p>${stageContext(n)?'<div class="contextLine">'+esc(stageContext(n))+'</div>':''}<div class="first"><b>First step</b> ${esc(n.how)}</div>${resources||box('No matching resource found in this catalog.')}</div></div>`
 }
@@ -294,7 +294,7 @@ function planHTML(){
  const count=found.filter(x=>x.d.t===1).length,repoCount=found.length-count
  const details=projectPlan.assumptions.map(s=>'<div>'+esc(s)+'</div>').join('')
  const filters=projectPlan.excluded.length?'<div>Excluded · '+esc(projectPlan.excluded.join(', '))+'</div>':''
- return `<div class="planHeader"><div class="row summary"><h2>${list.length?'Project requirements':'No reliable match yet'}</h2>${list.length?btn('Copy full plan','share'):''}${stack.length?btn('My stack ('+stack.length+')','goto:5'):''}</div>
+ return `<div class="planHeader"><div class="row summary"><h2>${list.length?'Project requirements':'No reliable match yet'}</h2>${list.length?btn('Copy full plan','share')+btn('Save checklist','roadmap'):''}${stack.length?btn('My stack ('+stack.length+')','goto:5'):''}</div>
  <div class="minor">${analysisState.offline?'Offline rules · ':''}${core.length} core tasks · ${extras.length} optional · ${count} skills · ${repoCount} repositories</div>
  ${details||filters?'<div class="assumptions">'+details+filters+'</div>':''}
  <div class="row">${count?btn('Add core skills to stack','coreStack','primary'):''}${btn('Check for missing requirements','deeper')} </div>
@@ -534,6 +534,19 @@ action('remote',async()=>{
  const list=uniqueResources(result.items).filter(d=>!found.some(x=>resourceId(d)===resourceId(x.d))).map(item=>{const d=get(item.key),all=tokens([d.repo,d.desc,...(item.topics||[])].join(' '));return {d,all,hits:words.filter(w=>all.includes(w))}}).filter(x=>x.hits.length&&![...ban].some(w=>x.all.includes(w))).sort((a,b)=>b.hits.length-a.hits.length||(b.d.stars||0)-(a.d.stars||0)).slice(0,5)
  el.innerHTML=list.map((x,i)=>card({d:x.d,why:'Matches '+x.hits.join(', ')},i)).join('')||box('No close public results. Try fewer keywords.')
  }catch(e){el.textContent='GitHub search unavailable. '+e.message}
+})
+action('roadmap',()=>{
+ const lines=['# Project plan',lastGoal,...projectPlan.assumptions,'']
+ for(const n of projectPlan.need){
+  lines.push('## '+(n.optional?'Optional · ':'')+n.label,n.why,stageContext(n),'- [ ] '+n.how)
+  for(const d of n.items)lines.push('- [ ] Review '+d.name+' https://github.com/'+d.repo+(d.t===1?'/tree/'+d.rev+'/'+(d.prefix||''):''))
+  lines.push(n.items.length?'- [ ] Verify '+n.label+' on a sample and record the result.':'- [ ] Find and validate a suitable tool.','')
+ }
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/plain'}))
+ a.download='skillon-plan.txt'
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 })
 async function copyPlan(){
  const lines=[lastGoal,...(inspection?[projectWords.join(', ')]:[]),...projectPlan.assumptions,'']

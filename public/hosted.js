@@ -98,7 +98,24 @@ async function catalogWeb(onBase,knownFeed){
  const initial=await archive
  const applied=Archive.latest||initial
  const combined=Archive.combine([...rows.values()],applied.rows)
- // Keep input and scrolling responsive while indexing new discoveries.
+ const pending=combined.filter(d=>!classified.has(d))
+ if(pending.length>500&&globalThis.Worker){
+  let worker,timer
+  try{
+   worker=new Worker('/index-worker.js')
+   const ids=await new Promise((resolve,reject)=>{
+    timer=setTimeout(reject,8000)
+    worker.onerror=reject
+    worker.onmessage=e=>resolve(e.data)
+    worker.postMessage(pending.map(({name,slug,topics,t,summary,desc,categoryIds,c})=>({name,slug,topics,t,summary,desc,categoryIds,c})))
+   })
+   if(ids.length===pending.length&&ids.every(Array.isArray)){
+    pending.forEach((d,i)=>classified.set(d,ids[i]))
+    return {...result,rows:combined,applied}
+   }
+  }catch{/* Use yielding batches when workers are blocked. */}
+  finally{clearTimeout(timer);worker?.terminate()}
+ }
  let start=performance.now()
  for(let i=0;i<combined.length;i++){
   resourceCategories(combined[i])

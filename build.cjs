@@ -24,7 +24,10 @@ const examples=[
  'Study an algorithm, prepare a lesson or reproduce a statistical analysis with open-source tools.'
 ]
 const grouped=topicGroups.map(([label,ids],i)=>'<h2>'+label.replaceAll('&','&amp;')+'</h2><p>'+examples[i]+'</p><div class="topicLinks">'+ids.map(id=>topics[id-1]).map(t=>'<a href="'+t.path+'">'+t.name.replaceAll('&','&amp;')+'</a>').join('')+'</div>').join('')
-const pages=[
+const resources=require('./lib/resources.cjs')
+fs.mkdirSync(out+'resources',{recursive:true})
+save('guide-links.js','window.resourceLinks='+JSON.stringify(resources.paths))
+const pages=[...resources.pages,
  ...guidesData.map(([slug,title,desc,body])=>[slug,title,desc,body+guideLinks]),
  ['categories','Browse GitHub categories','Explore 67 categories of AI skills and GitHub repositories, from game development and web design to data analysis and automation.','<p>Choose a category to compare agent skills and repositories. Open the live catalog for filters, ratings and more results.</p>'+grouped+guideLinks],
  ['privacy','Privacy policy','How Skillon handles browser settings, project files, GitHub login, analytics, ratings, retention and your privacy choices.',privacy],
@@ -34,7 +37,7 @@ const pages=[
 ]
 for(const [slug,title,desc,body,hide] of pages)save(slug+'.html',page('/'+slug,title,desc,body,hide))
 const links=topics.filter(x=>[1,2,7,18,25,42,40,34].includes(x.id)).map(t=>'<a href="'+t.path+'">'+t.name.replaceAll('&','&amp;')+'</a>').join('')
-const guides='<div id="browseGuides">'+answers.intro+'<h2>GitHub projects and AI agent skills by topic</h2><p>Browse open-source tools, read instructions, compare community ratings and build a stack for Claude Code, Codex or Gemini CLI. In Studio, describe an idea or inspect project files locally to match tools to your next task.</p><div class="topicLinks">'+links+'<a href="/categories">All '+topics.length+' categories</a></div>'+guideLinks+'<img src="/cover.webp" width="600" height="315" loading="lazy" decoding="async" alt="Skillon catalog for finding GitHub projects and agent skills"></div>'
+const guides='<div id="browseGuides"><a href="/resource-library">Browse 100 resource guides →</a>'+answers.intro+'<h2>GitHub projects and AI agent skills by topic</h2><p>Browse open-source tools, read instructions, compare community ratings and build a stack for Claude Code, Codex or Gemini CLI. In Studio, describe an idea or inspect project files locally to match tools to your next task.</p><div class="topicLinks">'+links+'<a href="/categories">All '+topics.length+' categories</a></div>'+guideLinks+'<img src="/cover.webp" width="600" height="315" loading="lazy" decoding="async" alt="Skillon catalog for finding GitHub projects and agent skills"></div>'
 // Compute the static topic index once per build instead of on every visitor's device.
 const {resourceCategories}=require('./public/categories.js')
 const catalog=JSON.parse(fs.readFileSync('public/catalog.json','utf8'))

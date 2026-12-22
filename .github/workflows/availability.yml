@@ -25,6 +25,10 @@ jobs:
           grep -q 'id="emailSupport"' contact.html
           get "https://raw.githubusercontent.com/yuvraj-codes1/Skillon/skillon-data/catalog-extra.json" > catalog-check.json
           node -e "const s=require('./catalog-check.json'); if (!(s.stats.at>Date.now()-129600000 && s.rows.length)) process.exit(1)"
+          revision=$(jq -r '.cold.count // 0' catalog-check.json)
+          if [ "$revision" -gt 0 ]; then
+            get "$base/api/catalog?revision=$revision&limit=1" | jq -e --argjson n "$revision" '.total == $n and (.rows|length) == 1' >/dev/null
+          fi
       - name: Flag failure
         if: failure()
         run: echo "::error::Skillon health check failed. Review the previous step and the discovery and Vercel logs."

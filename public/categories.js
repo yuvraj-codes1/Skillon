@@ -171,7 +171,7 @@ function setupTopicSearch(index){
  reset()
  }
 }
-function categoryPicker(rows){
+function categoryPicker(rows,includeArchive=false){
  const totals=[0,0,0],counts=categories.map(()=>0)
  for(const d of rows){
  const ids=resourceCategories(d)
@@ -179,6 +179,10 @@ function categoryPicker(rows){
  if(type&&type!==d.t)continue
  counts[0]++
  for(const id of ids)counts[id]++
+ }
+ if(includeArchive){
+ for(let i=0;i<3;i++)totals[i]+=CatalogPages.count(cat,i)
+ for(let i=0;i<counts.length;i++)counts[i]+=CatalogPages.count(i,type)
  }
  const tabs=$('tabs'),index=$('filters')
  function choice(name,action){

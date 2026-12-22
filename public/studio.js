@@ -6,7 +6,7 @@ const apiCall=(op,body={})=>request('/studio',{method:'POST',headers:{'Content-T
 const btn=(label,act,kind='')=>`<button class="${kind}" data-action="${esc(act)}">${esc(label)}</button>`
 const line=(title,sub,buttons='')=>`<div class="entry"><div class="body"><h3>${esc(title)}</h3><div class="minor">${esc(sub)}</div></div>${buttons}</div>`
 const box=s=>'<div class="callout">'+esc(s)+'</div>'
-const get=k=>data.find(d=>d.key===k)
+const get=k=>data.find(d=>d.key===k)||CatalogPages.get(k)
 const read=async d=>(await request('/read?key='+encodeURIComponent(d.key)+'&rev='+d.rev)).text
 
 // Normalize whole words to avoid matches such as "go" inside "Google".
@@ -193,6 +193,11 @@ async function fillGaps(ctrl){
  try{
  const avoid=[...interpret(original).excluded]
  const cached=data.filter(d=>d.discoveryQuery===q&&(kind==='both'||d.t===+kind)&&!avoid.some(w=>tokens([d.name,d.repo,d.desc].join(' ')).includes(w)))
+ if(CatalogPages.count(0,0)){
+  const older=await CatalogPages.suggestions(q,kind,ctrl.signal).catch(()=>[])
+  if(ctrl.signal.aborted||round!==requestId)return
+  for(const d of older)if(!avoid.some(w=>tokens([d.name,d.repo,d.desc].join(' ')).includes(w)))cached.push(d)
+ }
  const complete=kind==='both'?[1,2].every(t=>cached.some(d=>d.t===t)):cached.length>0
  const result=complete?{items:cached,added:[]}:await aiRequest('discoverMatches',{q,kind,avoid},ctrl.signal)
  if(ctrl.signal.aborted||round!==requestId)return
@@ -393,7 +398,7 @@ async function run(command,button){
 $p.onclick=e=>{const b=e.target.closest('button[data-action]');if(b)run(b.dataset.action,b)}
 action('download',(key,button)=>downloadResource(get(key),button))
 action('stackZip',(_,button)=>skillDownloads.download(stack.map(get).filter(d=>d?.t===1),button))
-action('read',key=>{const d=get(key);if(!d)throw Error('This item is no longer available.');openItem(data.indexOf(d))})
+action('read',key=>{const d=get(key);if(d&&data.indexOf(d)<0)data.push(d);if(!d)throw Error('This item is no longer available.');openItem(data.indexOf(d))})
 action('add',key=>{add(key);note(stack.includes(key)?'In your stack · '+stack.length+' selected':'Stack limit reached · 16 items');if(view===5)stackView();if(view===0)for(const b of $p.querySelectorAll('button[data-action]'))if(b.dataset.action==='add:'+key&&stack.includes(key)){b.textContent='In stack ✓';b.dataset.action='goto:5'}})
 action('goto',i=>openStudio(+i))
 const skillButtons=d=>btn('Read','read:'+d.key)+btn('Add to stack','add:'+d.key)

@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path')
 const {day,index,quality,candidate,growth}=require('../public/discovery')
 const {topics}=require('../lib/topics.cjs')
 const {resourceCategories}=require('../public/categories')
+const {partitions,PAGE}=require('./partitions.cjs')
 const base=require('../public/catalog.json').rows
 const now=Date.now(),today=Math.floor(now/day)
 const safeTopic=t=>/^[a-z0-9][a-z0-9-]{1,49}$/.test(t)
@@ -47,7 +48,10 @@ async function run(dir,api,small=false){
  const read=(file,fallback)=>fs.existsSync(path.join(dir,file))?JSON.parse(fs.readFileSync(path.join(dir,file))):fallback
  const state=read('state.json',{turn:0,history:{},trees:{},pages:{}})
  const archive=read('catalog-extra.json',{rows:[]})
- const rows=archive.rows,add=index([...base,...rows]),start=rows.length
+ const store=partitions(dir)
+ if((archive.cold?.count||0)!==store.db.count)throw Error('Catalog index mismatch')
+ const rows=archive.rows,insert=index([...base,...rows]),start=rows.length
+ const add=d=>store.contains(d)?{archived:true}:insert(d)
  const seen=new Map(),discovered=new Set(),trees=[],stats={at:now,scanned:0,updated:0,trees:0,skipped:0,failed:0}
  function observe(r){
   const d=candidate(r,now)
@@ -56,6 +60,7 @@ async function run(dir,api,small=false){
   for(const t of d.topics)if(safeTopic(t))discovered.add(t)
   const old=add(d)
   if(old){
+   if(old.archived)return
    if(old.checkedAt)Object.assign(old,d,{key:old.key,documented:old.documented})
    stats.updated++
   }else rows.push(d)
@@ -100,7 +105,7 @@ async function run(dir,api,small=false){
   state.trees[d.githubId]=d.pushedAt
   for(const s of skills(d,snap)){
    const old=add(s)
-   if(old){stats.skipped++;if(old.checkedAt&&old.repo===s.repo&&old.prefix===s.prefix)Object.assign(old,s,{desc:old.desc});continue}
+   if(old){stats.skipped++;if(old.archived)continue;if(old.checkedAt&&old.repo===s.repo&&old.prefix===s.prefix)Object.assign(old,s,{desc:old.desc});continue}
    rows.push(s);addedSkills.push(s)
   }
  }
@@ -121,12 +126,18 @@ async function run(dir,api,small=false){
   d.c=resourceCategories({...d,categoryIds:[]})[0]
   d.gains=growth(state.history[d.githubId]||[],today)
  }
+ for(const [id,h] of Object.entries(state.history))if(!h.length||h.at(-1)[0]<today-31)delete state.history[id]
  const queued=new Set(state.queue)
  state.fresh=[...discovered].filter(t=>!queued.has(t)).slice(0,12)
  state.queue=[...new Set([...state.queue,...discovered])].slice(0,12000)
  state.turn++
  Object.assign(stats,{added:rows.length-start,skills:addedSkills.length,topics:state.queue.length,total:rows.length,unique:seen.size})
- for(const [name,value] of Object.entries({'catalog-extra.json':{stats,rows},'state.json':state})){
+ // Keep the stable trend cohort and recent discoveries in the bounded browser snapshot.
+ const move=Math.max(0,Math.floor((rows.length-16000)/PAGE)*PAGE)
+ const db=store.append(rows.splice(512,move))
+ const cold={count:db.count,skills:db.skills,counts:db.counts}
+ stats.total=rows.length+db.count
+ for(const [name,value] of Object.entries({'catalog-extra.json':{stats,rows,cold},'state.json':state})){
   const json=JSON.stringify(value)
   if(Buffer.byteLength(json)>90000000)throw Error('Split the archive before adding more rows')
   fs.writeFileSync(path.join(dir,name),json)

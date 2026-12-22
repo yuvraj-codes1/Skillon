@@ -19,7 +19,11 @@ const Insights=(()=>{
  }
  function correction(q){
   if(!/^[a-z]{4,16}$/.test(q))return ''
-  for(const label of tech.concat(agents)){
+  const options=tech.concat(agents)
+  if(options.some(x=>x.toLowerCase()===q))return ''
+  const completion=options.filter(x=>x.toLowerCase().startsWith(q))
+  if(completion.length===1)return completion[0]
+  for(const label of options){
    const a=label.toLowerCase()
    if(a===q)return ''
    let i=0

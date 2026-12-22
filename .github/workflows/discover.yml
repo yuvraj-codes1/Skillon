@@ -43,7 +43,8 @@ jobs:
           fi
           cd ..
           node scripts/discover.cjs archive
+          node scripts/check-partitions.cjs archive
           cd archive
-          git add -- catalog-extra.json state.json
+          git add -- catalog-extra.json state.json blocks/
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'Refresh Skillon discovery data'
           remote push origin HEAD:refs/heads/skillon-data

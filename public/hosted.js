@@ -89,14 +89,17 @@ async function catalogWeb(onBase,knownFeed,reuseArchive){
  names.set(d.repo.toLowerCase(),d.key)
  if(d.githubId)ids.set(d.githubId,d.key)
  }
- for(const d of feedCache.rows){
+ const initial=await archive
+ const applied=Archive.latest||initial
+ const feed=feedCache.rows
+ const overlap=CatalogTerms.overlap(applied.cold?.repoIds,feed)
+ for(const d of feed){
+ if(overlap.has(d.githubId))continue
  const name=d.repo.toLowerCase(),key=ids.get(d.githubId)||names.get(name)||d.key
  const prev=rows.get(key)||{}
  rows.set(key,{...prev,...d,key,fresh:Date.now()-d.checkedAt<86400000,categoryIds:[...new Set([...(prev.categoryIds||[]),...d.categoryIds])]})
  ids.set(d.githubId,key);names.set(name,key)
  }
- const initial=await archive
- const applied=Archive.latest||initial
  const combined=await Archive.combine([...rows.values()],applied.rows)
  const pending=combined.filter(d=>!classified.has(d))
  if(pending.length>500&&globalThis.Worker){

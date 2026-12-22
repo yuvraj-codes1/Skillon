@@ -9,6 +9,7 @@ function check(dir){
  const root=path.join(dir,'blocks')
  const db=JSON.parse(fs.readFileSync(path.join(root,'index.json')))
  assert.equal(db.blocks.length*256,cold.count)
+ assert.equal(cold.repoIds,require('./coverage.cjs')(dir,db),'Invalid feed exclusion list')
  assert.deepEqual(db.counts,cold.counts)
  assert.equal(db.counts[0][0],db.count)
  assert.equal(db.counts[0][1],db.skills)

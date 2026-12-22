@@ -3,7 +3,7 @@ const Archive=(()=>{
  let snapshot,displayed
  const source=document.querySelector('meta[name="skillon-archive"]')?.content
  let pending,checked=0
- const url='https://raw.githubusercontent.com/'+source+'/skillon-data/catalog-extra.json'
+ const url='https://raw.githubusercontent.com/'+source+'/skillon-data/catalog-extra.json?schema=2'
  // Discovery writes stats.at before rows. Probe only the header on unchanged polls.
  async function changed(){
   if(!source)return false
@@ -37,6 +37,7 @@ const Archive=(()=>{
    const r=await fetch(url,{cache:remote?"no-cache":"default",signal:AbortSignal.timeout(remote?90000:20000),credentials:'omit'})
    if(!r.ok)return
    const s=await r.json()
+   if(s.cold?.count&&typeof s.cold.repoIds!=="string")return
    if(!Array.isArray(s.rows)||!Number.isFinite(s.stats?.at))return
    if(!snapshot||snapshot.stats.at<s.stats.at||remote&&!snapshot.remote&&snapshot.stats.at===s.stats.at)
     snapshot={...s,remote}

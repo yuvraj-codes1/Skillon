@@ -14,6 +14,23 @@ const CatalogTerms=(()=>{
   t.add('key:'+d.key)
   return t
  }
- return {hash,words,terms}
+ // Intersect a sorted stream with just the ids present in the category feed.
+ function overlap(encoded,feed){
+  const hits=new Set()
+  if(!encoded)return hits
+  const wanted=new Set(feed.map(d=>d.githubId)),bytes=atob(encoded)
+  let id=0,unit=1
+  for(let i=0;i<bytes.length;i++){
+   const b=bytes.charCodeAt(i)
+   id+=(b&127)*unit
+   if(b&128)unit*=128
+   else{
+    if(wanted.has(id))hits.add(id)
+    unit=1
+   }
+  }
+  return hits
+ }
+ return {hash,words,terms,overlap}
 })()
 if(typeof module!=='undefined')module.exports=CatalogTerms

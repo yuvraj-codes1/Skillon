@@ -135,7 +135,7 @@ async function run(dir,api,small=false){
  // Keep the stable trend cohort and recent discoveries in the bounded browser snapshot.
  const move=Math.max(0,Math.floor((rows.length-16000)/PAGE)*PAGE)
  const db=store.append(rows.splice(512,move))
- const cold={count:db.count,skills:db.skills,counts:db.counts}
+ const cold={repoIds:require("./coverage.cjs")(dir,db,archive.cold),count:db.count,skills:db.skills,counts:db.counts}
  stats.total=rows.length+db.count
  for(const [name,value] of Object.entries({'catalog-extra.json':{stats,rows,cold},'state.json':state})){
   const json=JSON.stringify(value)

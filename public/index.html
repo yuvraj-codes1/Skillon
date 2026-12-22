@@ -154,10 +154,14 @@ function sourceOptions(){
  if($('repo').selectedIndex<0)$('repo').selectedIndex=0
 }
 $('sourceSearch').oninput=sourceOptions
-function repoOptions(){
- const old=$('repo').value,counts=new Map()
- for(const d of data)counts.set(d.repo,(counts.get(d.repo)||0)+1)
- sources=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+function sortedSources(rows){
+ const counts=new Map()
+ for(const d of rows)counts.set(d.repo,(counts.get(d.repo)||0)+1)
+ return [...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+}
+function repoOptions(prepared){
+ const old=$('repo').value
+ sources=prepared||sortedSources(data)
  sourceOptions()
  if(only||mode||old||searchSet||$('query').value.trim())updateTotals(uniqueResources(data))
 }
@@ -257,7 +261,20 @@ async function loadCatalog(force,knownFeed,reuseArchive){
  feedVersion=result.feed?.version??feedVersion;showFeed(result.feed)
  CatalogPages.use(result.applied?.cold)
  await CatalogPages.restore(result.rows)
- Archive.show(result.rows,result.applied);data=result.rows;repoOptions();updateFolders();window.dispatchEvent(new Event('catalogready'));openDeepLink(true);rev=result.rev||''
+ // Prepare lookup tables without blocking clicks on the current page.
+ await yieldCatalog()
+ const topics=Archive.topicOptions(result.rows)
+ await yieldCatalog()
+ const nextSources=sortedSources(result.rows)
+ await yieldCatalog()
+ for(let i=0;i<result.rows.length;i++){
+  const d=result.rows[i]
+  resourceId(d)
+  if(d.t===1&&!d.installedAt)d.installedAt=[]
+  if(i%1024===1023)await yieldCatalog()
+ }
+ while(document.querySelector('dialog[open]')||$('find').disabled)await new Promise(resolve=>setTimeout(resolve,250))
+ Archive.show(result.rows,result.applied,topics);data=result.rows;repoOptions(nextSources);updateFolders();window.dispatchEvent(new Event('catalogready'));openDeepLink(true);rev=result.rev||''
  lastSync=Date.now()
  $('sync').textContent='↻ '+(result.feed?.version?'Catalog updated':'Published catalog')+' · '+new Date(Math.max(result.feed?.version||0,result.applied?.stats?.at||0)||result.stamp).toLocaleTimeString()
  }catch{$('sync').textContent=location.protocol==='file:'?'Run Skillon.cmd to connect':'↻ Offline · Retry'}

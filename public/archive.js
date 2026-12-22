@@ -87,15 +87,18 @@ const Archive=(()=>{
   }
   return result
  }
- function show(rows,source=displayed){
+ function topicOptions(rows){
+  const counts=new Map()
+  for(const d of rows)if(d.t===2)for(const t of d.topics||[])counts.set(t,(counts.get(t)||0)+1)
+  return [...counts].filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+ }
+ function show(rows,source=displayed,prepared){
   displayed=source
   const snapshot=displayed
   const stats=snapshot?.stats
   $('scanInfo').textContent=stats?[(snapshot.remote?'GitHub Actions':'Bundled scan'),new Date(stats.at).toLocaleDateString(),stats.scanned+' results checked',stats.added+' added ('+stats.skills+' skills)',stats.trees+' trees inspected',stats.skipped+' repeat skills skipped',stats.topics.toLocaleString()+' topics queued',stats.failed?stats.failed+' requests failed':''].filter(Boolean).join(' · '):'Discovery history unavailable'
-  const counts=new Map()
-  for(const d of rows)if(d.t===2)for(const t of d.topics||[])counts.set(t,(counts.get(t)||0)+1)
   const list=$('emerging')
-  const topics=[...counts].filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+  const topics=prepared||topicOptions(rows)
   const suggest=()=>{
    const q=$('tagFilter').value.trim().toLowerCase()
    const matches=q?topics.filter(([topic])=>topic.includes(q)):topics
@@ -105,7 +108,7 @@ const Archive=(()=>{
   $('tagFilter').oninput=()=>{suggest();render()}
   suggest()
  }
- return {changed,load,combine,show,get latest(){return snapshot}}
+ return {changed,load,combine,show,topicOptions,get latest(){return snapshot}}
 })()
 function discoveryView(items){
  const v=$('lens').value,topic=$('tagFilter').value.toLowerCase().trim()

@@ -65,6 +65,9 @@ async function cloud(url,options){
  return result
 }
 const feedCache=createFeedCache(cloud)
+function yieldCatalog(){
+ return globalThis.scheduler?.yield?globalThis.scheduler.yield():new Promise(resolve=>setTimeout(resolve,0))
+}
 async function catalogWeb(onBase,knownFeed,reuseArchive){
  const archive=Archive.load(reuseArchive)
  const latest=knownFeed||cloud('/api/feed',{signal:AbortSignal.timeout(12000)}).catch(()=>null)
@@ -83,6 +86,7 @@ async function catalogWeb(onBase,knownFeed,reuseArchive){
  await feedCache.update(feed)
  result.feed=feed
  }catch{result.feed={status:'unavailable'}}
+ await yieldCatalog()
  const rows=new Map(result.rows.map(d=>[d.key,d]))
  const names=new Map(),ids=new Map()
  for(const d of rows.values())if(d.t===2){
@@ -93,19 +97,24 @@ async function catalogWeb(onBase,knownFeed,reuseArchive){
  const applied=Archive.latest||initial
  const feed=feedCache.rows
  const overlap=CatalogTerms.overlap(applied.cold?.repoIds,feed)
+ let processed=0
  for(const d of feed){
+ if(++processed%512===0)await yieldCatalog()
  if(overlap.has(d.githubId))continue
  const name=d.repo.toLowerCase(),key=ids.get(d.githubId)||names.get(name)||d.key
  const prev=rows.get(key)||{}
  rows.set(key,{...prev,...d,key,fresh:Date.now()-d.checkedAt<86400000,categoryIds:[...new Set([...(prev.categoryIds||[]),...d.categoryIds])]})
  ids.set(d.githubId,key);names.set(name,key)
  }
+ await yieldCatalog()
  const combined=await Archive.combine([...rows.values()],applied.rows)
+ await yieldCatalog()
  const pending=combined.filter(d=>!classified.has(d))
  if(pending.length>500&&globalThis.Worker){
   let worker,timer
   try{
    worker=new Worker('/index-worker.js')
+   await yieldCatalog()
    const ids=await new Promise((resolve,reject)=>{
     timer=setTimeout(reject,8000)
     worker.onerror=reject

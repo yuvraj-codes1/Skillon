@@ -188,9 +188,10 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  const d=byKey.get(k)
  if(!d||handled.has(resourceId(d)))continue
  const title=tokens(d.name+' '+(d.topics||[]).join(' '))
- const generic=/^(stream|metadata|clips?|sales|monthly|file|csv|remove|live|interviews?|alerts?|photos?|desktop|apis?|daily|monthly|using|simple|getting|want|users?|shop|track|scanning|scan|offline|making|process|custom|personal|ai|management|website|web|game|3d|2d|site|system|delivery|shared|chat|review|tool|data|export|design|school|education|institute|schedule|document|payment|service|online|code|mobile|development|analysis|software|business|build|local|cloud|automate|personal|open|source|test|summary|design|client|team|content|digital|platform|learn|project|new|fast|free)$/
+ const generic=/^(answering|stream|metadata|clips?|sales|monthly|file|csv|remove|live|interviews?|alerts?|photos?|desktop|apis?|daily|monthly|using|simple|getting|want|users?|shop|track|scanning|scan|offline|making|process|custom|personal|ai|management|website|web|game|3d|2d|site|system|delivery|shared|chat|review|tool|data|export|design|school|education|institute|schedule|document|payment|service|online|code|mobile|development|analysis|software|business|build|local|cloud|automate|personal|open|source|test|summary|design|client|team|content|digital|platform|learn|project|new|fast|free)$/
  const anchors=direct.filter(w=>title.includes(w)&&!generic.test(w))
  if(!anchors.length)continue
+ if(handled.size&&direct.includes("pdf")&&!title.includes("pdf")&&!tokens(d.desc).includes("pdf")&&anchors.every(w=>/^(chatbot|citations?|answering)$/.test(w)))continue
  // A single shared tag is not enough to add an unrelated project to an existing plan.
  if(handled.size&&!exact.has(k)&&anchors.length<Math.min(3,terms.size))continue
  if(anchors.length===1&&!exact.has(k)&&(handled.size||terms.size>1))continue
@@ -270,7 +271,7 @@ function solutionPlan(problem,rows,kind){
   const supported=platforms.filter(g=>g.some(w=>evidence.has(w)))
   if(wanted.length&&supported.length&&wanted.some(g=>!supported.includes(g))&&!/cross.platform|multi.platform/.test(desc))continue
   const hit=topic.filter(w=>evidence.has(w))
-  const named=topic.includes(d.name.toLowerCase())
+  const named=!problem.reference&&topic.includes(d.name.toLowerCase())
   if(!named&&topic.length>1&&hit.length<2)continue
   if(problem.reference&&topic.some(w=>/^(unity|godot|unreal|flutter|angular|django|vue|nextjs|rails|laravel|swift|kotlin|rust|spring|fastapi)$/.test(w)&&!evidence.has(w)))continue
   if(!named&&actions.length&&!actions.some(w=>hit.includes(w)))continue

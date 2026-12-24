@@ -46,3 +46,8 @@ test('seed tools have unique real repository identities',()=>{
   names.add(d.repo.toLowerCase())
  }
 })
+test('a repository named after a framework still needs project evidence',()=>{
+ const req={...ctx.practicalIntent('I need a multiplayer Unity game'),reference:true}
+ const rows=['A DVR client','Multiplayer game networking for Unity'].map((desc,i)=>({desc,t:2,key:String(i),name:'unity',repo:'example'+i+'/unity'}))
+ assert.deepEqual(Array.from(ctx.solutionPlan(req,rows,'both').need,n=>n.items[0].key),['1'])
+})

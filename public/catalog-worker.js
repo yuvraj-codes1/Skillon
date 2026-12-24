@@ -168,16 +168,16 @@ async function download({q,keys}){
 }
 // One posting per distinct word per resource. Keep the in-memory index bounded
 // to the active directory, with archived terms retained only while pages are hot.
-let postings=new Map(),seedSize=0
+let activeRows=[],postings=new Map(),seedSize=0
 const terms=new WeakMap(),rounds={plan:0,search:0}
 function labels(d){
  if(!terms.has(d))terms.set(d,tokens([d.name,d.slug,d.repo.split('/').pop(),...(d.topics||[])].join(' ')))
  return terms.get(d)
 }
 function seed({reset,rows}){
- if(reset){postings=new Map();seedSize=0}
+ if(reset){activeRows=[];postings=new Map();seedSize=0}
  for(const d of rows){
-  seedSize++
+  activeRows.push(d);seedSize++
   for(const w of labels(d)){
    if(!postings.has(w))postings.set(w,[])
    postings.get(w).push(d)
@@ -203,7 +203,7 @@ async function studio({channel='plan',count,main,expanded,excluded,hints,kind}){
    else if(expanded.has(word))related++
   }
   if(!direct&&!related&&!tool)return
-  const detail=tokens([d.summary,d.desc].join(' '))
+  const detail=tokens([d.summary,d.desc,d.capabilities].join(' '))
   if(detail.some(w=>excluded.has(w)))return
   const evidence=detail.filter(w=>main.has(w)).length
   const name=tokens(d.slug||d.name)
@@ -236,7 +236,31 @@ async function studio({channel='plan',count,main,expanded,excluded,hints,kind}){
  }
  return named.concat(...best.map(list=>list.sort(compareRank).slice(0,80))).map(x=>x.local?{...x,d:{key:x.d.key}}:x)
 }
+// Shortlist on the worker so scanning descriptions never blocks the input field.
+const taskCache=new WeakMap()
+async function solve({terms,count,kind}){
+ const rev=++rounds.plan,active=()=>rev===rounds.plan
+ const pool=[]
+ function visit(d,local){
+  if(kind==='1'?d.t!==1:d.t!==2)return
+  let words=taskCache.get(d)
+  if(!words){
+   words=new Set(taskTokens([d.name,d.repo,d.summary,d.desc,d.capabilities,...(d.topics||[])].join(' ')))
+   taskCache.set(d,words)
+  }
+  let hits=0
+  for(const t of terms)if(words.has(t))hits++
+  if(!hits||hits===1&&terms.length>1&&!terms.includes(d.name.toLowerCase())&&!d.instructions)return
+  pool.push({d:local?{key:d.key}:d,local,score:hits*10+Number(!!d.instructions)*3+Math.log10(1+(d.stars||0))})
+  if(pool.length>=400){pool.sort((a,b)=>b.score-a.score);pool.length=200}
+ }
+ for(const d of activeRows)visit(d,true)
+ if(count)await scan(await index(count),d=>visit(d,false),active)
+ if(!active())throw Error('Superseded')
+ return pool.sort((a,b)=>b.score-a.score||a.d.key.localeCompare(b.d.key)).slice(0,160)
+}
+
 onmessage=async({data:{id,op,args}})=>{
- try{postMessage({id,result:await ({directory,studio,seed,begin,append,download})[op](args)})}
+ try{postMessage({id,result:await ({directory,studio,solve,seed,begin,append,download})[op](args)})}
  catch{postMessage({id,error:true})}
 }

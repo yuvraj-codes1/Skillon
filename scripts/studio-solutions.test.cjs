@@ -1,0 +1,48 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const vm=require('node:vm'),fs=require('node:fs')
+const source=name=>fs.readFileSync(require.resolve('../public/'+name+'.js'),'utf8')
+const studio=source('studio'),ctx=vm.createContext({resourceId:d=>d.key})
+vm.runInContext(studio.slice(studio.indexOf('const stop=new Set('),studio.indexOf('const families='))+source('planner'),ctx)
+const tools=require('../public/solution-tools.json')
+const solve=(idea,rows=tools)=>ctx.solutionPlan(ctx.practicalIntent(idea),rows,'both')
+const phone='I want to connect my mobile to the laptop keyboard and mouse so I can play game on my mobile by using keyboard and mouse'
+test('distinguish playing from developing and ask for device details',()=>{
+ assert.equal(ctx.practicalIntent(phone).questions.length,3)
+ assert.equal(ctx.practicalIntent('I want to build a mobile game with keyboard controls'),null)
+ assert.equal(ctx.practicalIntent('Create a mobile app to send files to a laptop'),null)
+ const wired=solve(phone+' Android Windows USB')
+ assert.equal(wired.need[0].items[0].repo,'Genymobile/scrcpy')
+ assert.match(wired.need[0].how,/--otg/)
+ assert.match(solve(phone+' Android Windows wireless').need[0].how,/uhid/)
+ for(const detail of ['iPhone Windows USB','Android Windows bluetooth only','Android Windows USB without scrcpy'])assert.equal(solve(phone+' '+detail).need.length,0)
+})
+test('rank by requested action and reject unsupported outcomes',()=>{
+ for(const [q,repo] of [
+  ['Send files from Android to Windows without internet','localsend/localsend'],
+  ['Merge PDF files offline','Stirling-Tools/Stirling-PDF'],
+  ['Compress videos on Linux','HandBrake/HandBrake'],
+  ['I want to remove background noise from audio','audacity/audacity'],
+  ['Record my screen and audio','obsproject/obs-studio'],
+  ['Sync folders between computers','syncthing/syncthing']
+ ])assert.equal(solve(q).need[0]?.items[0].repo,repo,q)
+ assert.equal(solve('I need a tool to remove wallpaper from a submarine').need.length,0)
+})
+test('newly discovered projects match from their descriptions without a named rule',()=>{
+ const rows=['A tool to merge subtitle files','A tool to edit subtitle files'].map((desc,i)=>({desc,t:2,key:String(i),name:'Example',repo:'example/'+i,stars:i*100000}))
+ assert.equal(solve('Merge subtitle files',rows).need[0].items[0].key,'0')
+})
+test('multiple exclusions never become requirements',()=>{
+ const req=ctx.makePlan('Build a budget tracker with bank accounts, no login or payments',tools,{},'both')
+ assert(!req.need.some(n=>/Identity|Payment/.test(n.label)))
+ const p=ctx.makePlan('Flutter app using SQLite without Firebase or Supabase',tools,{},'both')
+ assert(!p.need.some(n=>n.label.includes('Firebase')))
+ assert(p.excluded.includes('supabase'))
+})
+test('seed tools have unique real repository identities',()=>{
+ const names=new Set(require('../public/catalog.json').rows.filter(d=>d.t===2).map(d=>d.repo.toLowerCase()))
+ for(const d of tools){
+  assert(d.githubId&&d.repo===d.key&&d.instructions&&d.capabilities)
+  assert.equal(names.has(d.repo.toLowerCase()),false)
+  names.add(d.repo.toLowerCase())
+ }
+})

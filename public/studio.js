@@ -16,6 +16,70 @@ function tokens(s){
  const text=String(s).toLowerCase().replace(/(?:double[- ]booking|time slots?|time table)/g,'schedule calendar').normalize('NFKC').replace(/\bnext[ .-]?js\b/g,'nextjs').replace(/\bnode[ .-]?js\b/g,'nodejs').replace(/\be[- ]commerce/g,'ecommerce').replace(/(?:online|web|clothing|grocery) store/g,'shop').replace(/storefront/g,'shop').replace(/(?:coffee|barber|retail) shop/g,'business').replace(/sign[ -]?in/g,'signin').replace(/machine learning/g,'machinelearning').replace(/artificial intelligence/g,'ai').replace(/c\+\+/g,'cpp').replace(/c#/g,'csharp').replace(/\bfront[ -]end/g,'frontend').replace(/\bback[ -]end/g,'backend')
  return [...new Set((text.match(/[\p{L}\p{N}]{2,}/gu)||[]).map(x=>Object.hasOwn(alias,x)?alias[x]:x).filter(x=>!stop.has(x)))]
 }
+// Keep negative lists out of the semantic query as well as the final plan.
+function studioIntent(input){
+ const excluded=new Set()
+ const text=input.replace(/\b(?:without|except|excluding|avoid|no(?!\s+code\b)|not(?!\s+only\b)|don['’]t (?:want|use)|do not (?:want|use))\s+(?:(?:using|any|a|an)\s+)?([\w+#.-]+(?:\s*(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+)[\w+#.-]+)*)/gi,(_,list)=>{
+  const parts=list.split(/\s*(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+)/i)
+  for(let i=0;i<parts.length;i++){
+   const s=parts[i].toLowerCase().replace(/\.+$/,'')
+   if(i&&/^(?:with|using|use|include|add|build|make|show|need|must|but|instead|allow|support|create|export|generate|send|track|enable|keep|a|an|the|i)$/.test(s))return ' '+parts.slice(i).join(' ')
+   excluded.add(s)
+   for(const w of tokens(s))excluded.add(w)
+  }
+  return ' '
+ })
+ return {text,excluded}
+}
+
+// Normalize activities separately from code and framework names.
+const taskWords=new Map()
+for(const group of [
+ 'transfer send sending share sharing transferring airdrop', 'sync synchronize synchronise syncing synchronization',
+ 'compress shrink smaller compressing compression compressor', 'merge combine merging join',
+ 'convert converting converter conversion', 'transcribe transcribing transcription transcriber',
+ 'record recording recorder capture', 'control controlling', 'mirror mirroring cast',
+ 'resize resizing resizer', 'remove removing strip', 'background backgrounds',
+ 'photo photos image images pictures picture jpeg jpg', 'screen display',
+ 'file files', 'video videos', 'alert alerts notification notifications',
+ 'backup backups', 'recipe recipes', 'scan scanner scanning', 'barcode barcodes',
+ 'detect detection detector detecting','keyboard keyboards','chart charts plotting plot',
+ 'interview interviews','subtitle subtitles captions','monitor monitoring','edit editor editing',
+ 'windows win10 win11','macos mac macbook osx','ios iphone ipad','computer laptop desktop pc',
+ 'phone mobile smartphone phones','audio sound','password passwords','duplicate duplicates','ocr scanned','text texts',
+ 'pdf pdfs','folder folders','document documents','format formats','expense expenses'
+]){
+ const [root,...rest]=group.split(' ')
+ for(const w of [root,...rest])taskWords.set(w,root)
+}
+function taskTokens(s){
+ return [...new Set((String(s).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)||[])
+ .filter(w=>!stop.has(w)||taskWords.has(w)).map(w=>taskWords.get(w)||w)
+ .filter(w=>!/^(?:how|want|looking|help|software|free|apps|program|open|source|please|really|solve|problem|easy|fast|github|need|recommend|suggest|someone|possible|work|works|anything|something|able|existing|best|would|can|could|should|one|way|there|between|another|without|instead|like|while|having|every|from|where|using|repo|tool|make|making|built|build|building|system|available|have|simple|use|used|also|just|any|that|with|into|then|does|find|about|this|when|them|than|through|because|which|really|getting|their|these|both|other|connecting|connect|device|devices|local|offline|internet|only|same|but|computer|phone)$/.test(w)))]
+}
+function practicalIntent(input){
+ const {text,excluded}=studioIntent(input)
+ const s=text.toLowerCase()
+ if(/\b(?:build|building|develop|developing|implement|code|coding|making|create|make|design|write|debug|integrate)\b.{0,60}\b(?:app|game|website|tool|project|service|platform|bot|api|software|script|cli|plugin|extension|dashboard|system|model|library|program|pipeline|client|site|application)\b/.test(s))return null
+ const phone=/\b(mobile|phone|android|iphone|ipad|ios|smartphone|tablet)\b/.test(s)
+ const inputDevice=/\b(keyboard|mouse|trackpad)\b/.test(s)
+ const control=phone&&inputDevice&&/\b(pc|laptop|computer|desktop|macbook|play|control|connect)\b/.test(s)&&!/\b(?:use|turn|using) (?:my |the )?(?:mobile|phone|android|iphone) (?:as|into)\b/.test(s)
+ const explicit=/\b(how (?:do|can|to)|is there|looking for|i (?:want|need|would like) to|i need (?:a|an)|find (?:me )?(?:a|an)|help me|recommend|solve|unable to|cannot|can.t|not working|existing (?:tool|repo|app))\b/.test(s)
+ const task=/\b(transfer|sync|send|record|share|compress|merge|split|convert|resize|remove|restore|control|mirror|recover|connect|backup|back up|transcribe|organize|copy|extract|edit|translate|cast|manage|detect|move|monitor|clean|rename|block|reduce|capture)\b/.test(s)
+ const create=/\b(build|develop|implement|coding|create|make|making|design|write|integrate|developing|building|debug|api|sdk|cli|script|my project|working on)\b/.test(s)
+ if(!control&&!explicit&&/\b(bot|dashboard|game|app|website|platform|api|project|pipeline|application|cli|service)\b/.test(s))return null
+ if(!control&&(create&&!/\b(existing|ready to use)\b/.test(s)||!explicit&&!task))return null
+ const terms=taskTokens(s).slice(0,40),questions=[]
+ const android=/\bandroid\b/.test(s),apple=/\b(iphone|ios|ipad)\b/.test(s)
+ if(control){
+  if(!android&&!apple)questions.push(['Which phone do you use?', 'Android or iPhone'])
+  if(!/\b(windows|mac|macos|linux|ubuntu|macbook)\b/.test(s))questions.push(['What runs on your computer?', 'Windows, macOS or Linux'])
+  if(!excluded.has('usb')&&!/\b(usb|cable|wireless|bluetooth|wi.fi|wifi)\b/.test(s))questions.push(['Can you connect by USB or do you need wireless control?', 'USB cable or wireless only'])
+ }else if(!terms.length||terms.length===1&&!task)questions.push(['What do you need the tool to do?', 'For example, merge PDF files without uploading them'])
+ else if(phone&&!android&&!apple)questions.push(['Which phone do you use?', 'Android or iPhone'])
+ return {raw:input.toLowerCase(),s,terms,questions,control,android,apple,excluded}
+}
+
 const families=[
  ['receipt','invoice extraction ocr expense','receipt processing'],
  ['reminder','notification calendar email','reminders'],
@@ -71,8 +135,7 @@ function indexCatalog(){
  })
 }
 function interpret(input){
- const excluded=new Set()
- const text=input.replace(/\b(?:no|without|avoid|excluding|not|don't use|do not use)\s+(?:using\s+)?([\w.+#-]+)/gi,(_,term)=>{tokens(term).forEach(t=>excluded.add(t));return ' '})
+ const {text,excluded}=studioIntent(input)
  const main=tokens(text).filter(t=>!excluded.has(t)&&!['learn','course','tutorial','examples','example','opensource','open','source','software','code','develop','developer','looking','instead'].includes(t)).slice(0,32)
  const expanded=new Map()
  for(const [trigger,related,why] of families)if(main.some(w=>trigger.split(' ').includes(w)))for(const w of tokens(related))if(!excluded.has(w)&&!main.includes(w)&&!expanded.has(w))expanded.set(w,why)
@@ -175,16 +238,17 @@ function publicKeywords(){
 }
 async function fillGaps(ctrl){
  if(!autoGithub||ctrl.signal.aborted)return
+ if(projectPlan?.specific||projectPlan?.solution&&found.length)return
  const words=publicKeywords()
  if(!words.length)return
  const covered=new Set(found.flatMap(({d})=>tokens([d.name,d.repo,d.summary||'',d.t===2?d.desc:'',...(d.topics||[])].join(' '))))
  const gaps=words.filter(w=>!covered.has(w))
- const missing=[1,2].filter(t=>(filter==='both'||+filter===t)&&!found.some(x=>x.d.t===t))
+ const missing=(projectPlan?.solution?[2]:[1,2]).filter(t=>(filter==='both'||+filter===t)&&!found.some(x=>x.d.t===t))
  const required=tokens(goal.match(/\b(?:using|built with|based on|integrate with)\s+([\w.+-]+)/i)?.[1]||'')
  const toolGap=required.find(w=>gaps.includes(w))
  const unmatched=!!toolGap||!found.length||gaps.length===words.length||projectPlan?.need.some(n=>!n.optional&&!n.items.length)
  if(!missing.length&&!unmatched)return
- const kind=unmatched?filter:String(missing[0])
+ const kind=projectPlan?.solution&&filter==='both'?'2':unmatched?filter:String(missing[0])
  const chosen=toolGap?words:unmatched&&gaps.length?gaps:words
  const q=chosen.slice(0,2).join(' ')
  const requestId=round
@@ -209,10 +273,15 @@ async function fillGaps(ctrl){
  if(seen.has(resourceId(d)))continue
  seen.add(resourceId(d));matches.push(d)
  }
+ if(projectPlan?.solution&&matches.length){
+ const approved=solutionPlan(practicalIntent(original),matches,kind)
+ matches.splice(0,matches.length,...approved.need.flatMap(n=>n.items))
+ if(matches.length)projectPlan=approved
+ }
  if(matches.length){
  indexed=null;repoOptions();render()
  if(projectPlan){
- projectPlan.need.push({label:'GitHub matches for '+q,items:matches,optional:found.length>0,why:'These public projects match the search terms in their names, descriptions or topics.',how:'Review the instructions and dependencies. Try one example with sample data before using it in your project.'})
+ if(!projectPlan.solution)projectPlan.need.push({label:'GitHub matches for '+q,items:matches,optional:found.length>0,why:'These public projects match the search terms in their names, descriptions or topics.',how:'Review the instructions and dependencies. Try one example with sample data before using it in your project.'})
  found=makeRows(projectPlan)
  }else for(const d of matches)found.push({d,direct:tokens(q),why:'GitHub match for '+q})
  }
@@ -264,7 +333,9 @@ async function analyzeIdea(){
  const current=()=>!ctrl.signal.aborted&&round===requestId&&view===0
  setAI({phase:'thinking',title:'Checking project requirements…',hint:'Matching the different parts of your idea against the local catalog.'})
  try{
- const result=await aiRequest('semantic',{idea},ctrl.signal).catch(()=>({matches:[]}))
+ const problem=!inspection&&practicalIntent(idea)
+ if(!problem)CatalogJobs.warm()
+ const result=problem?{matches:[]}:await aiRequest('semantic',{idea},ctrl.signal).catch(()=>({matches:[]}))
  if(!current())return
  activeSemantic=result
  const plan=await CatalogJobs.plan(idea,result,filter,inspection,ctrl.signal)
@@ -274,7 +345,7 @@ async function analyzeIdea(){
  paint()
  await fillGaps(ctrl)
  if(!current())return
- if(!found.length&&filter==='both'&&goal!==confirmedGoal&&!plan.need.length){
+ if(!plan.solution&&!found.length&&filter==='both'&&goal!==confirmedGoal&&!plan.need.length){
  lastGoal=''
  analysisState=null
  clarify([['I couldn’t match this to the catalog. Which part do you need help with first?', 'Describe a concrete input and the output you want'],['Are there tools or techniques you want to use or avoid?', 'For example, Python without cloud services']])
@@ -291,12 +362,18 @@ function stageCard(n,i){
  const label=d.t===1?d.name:d.repo
  const detail=d.summary||(d.t===2?d.desc:'')
  const extra=detail?'<div class="minor source">'+esc(detail)+'</div>':''
- return `<div class="toolrow"><div class="toolinfo"><span class="kind">${d.t===1?'Skill':'Repository'}</span> ${btn(label,'read:'+d.key,'link')}<div class="minor">${esc(d.t===1?d.repo:'Read the README in Skillon')}${d.installed?' · Installed':''}</div>${extra}<div class="minor">${esc((d.summary||d.desc||"").slice(0,175))}</div></div><div class="toolActions">${btn('Download ZIP','download:'+d.key)}${d.t===1?btn('Copy prompt','prompt:'+d.key,'link'):''}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}</div></div>`
+ return `<div class="toolrow"><div class="toolinfo"><span class="kind">${d.t===1?'Skill':'Repository'}</span> ${btn(label,'read:'+d.key,'link')}<div class="minor">${esc(d.t===1?d.repo:'Read the README in Skillon')}${d.installed?' · Installed':''}</div>${extra}</div><div class="toolActions">${btn('Download ZIP','download:'+d.key)}${d.t===1?btn('Copy prompt','prompt:'+d.key,'link'):''}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}</div></div>`
  }).join('')
  return `<div class="stage"><div class="num">${String(i+1).padStart(2,'0')}</div><div class="stageBody"><h3>${esc(n.label)}</h3><p>${esc(n.why)}</p>${stageContext(n)?'<div class="contextLine">'+esc(stageContext(n))+'</div>':''}<div class="first"><b>First step</b> ${esc(n.how)}</div>${resources||box('No matching resource found in this catalog.')}</div></div>`
 }
 function planHTML(){
- const list=projectPlan.need,core=list.filter(n=>!n.optional),extras=list.filter(n=>n.optional)
+ const list=projectPlan.need
+ if(projectPlan.solution){
+  const help=projectPlan.assumptions.map(s=>'<p>'+esc(s)+'</p>').join('')
+  const actions=list.length?btn('Copy steps','share')+btn('Save checklist','roadmap'):''
+  return '<div class="planHeader"><div class="row summary"><h2>'+(list.length?'Tools to try':'No reliable match yet')+'</h2>'+actions+'</div>'+help+'</div>'+list.map(stageCard).join('')
+ }
+ const core=list.filter(n=>!n.optional),extras=list.filter(n=>n.optional)
  const count=found.filter(x=>x.d.t===1).length,repoCount=found.length-count
  const details=projectPlan.assumptions.map(s=>'<div>'+esc(s)+'</div>').join('')
  const filters=projectPlan.excluded.length?'<div>Excluded · '+esc(projectPlan.excluded.join(', '))+'</div>':''
@@ -437,7 +514,10 @@ $p.oninput=e=>{
  if(e.target.id==='stackName')stackTitle=e.target.value
 }
 $p.onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('answer')){e.preventDefault();run('refine');return}if(e.key==='Enter'&&e.target.id==='goal'&&!e.shiftKey){e.preventDefault();run('plan')}}
+document.addEventListener('focusin',e=>{if(e.target.id==='goal')CatalogJobs.warm()})
 function projectQuestions(input){
+ const problem=practicalIntent(input)
+ if(problem)return problem.questions
  const s=input.toLowerCase().trim()
  const terms=interpret(s).main.filter(w=>!/^([23]d|making|nice|cool|awesome|modern|advanced|professional|smart|powerful|business|company|startup|client|friends|college|school|everyone|website|web|mobile|android|ios|desktop|ai|powered|saas|dashboard|game|automation|automate|bot|chatbot|assistant|management|design|development|developing|something|anything|stuff|better|improve|great|useful|product|service|solution|website|different|unique|really|very|awesome|innovative|productivity|professional|digital|online|businesses|better|improving|react|python|javascript|flutter|code|coding|nextjs|nodejs|tech|technology)$/.test(w))
  const has=re=>re.test(s)
@@ -494,6 +574,14 @@ action('plan',()=>{
  clarify(questions)
  return
  }
+ if(!assist&&!inspection&&practicalIntent(original)){
+ $('results').textContent='Checking the catalog…'
+ const ctrl=analysisCtrl=new AbortController()
+ CatalogJobs.plan(original,{matches:[]},filter,null,ctrl.signal).then(plan=>{
+ if(ctrl.signal.aborted)return
+ projectPlan=plan;found=makeRows(plan);analysisState={phase:'done'};paint();fillGaps(ctrl)
+ });return
+ }
  if(!assist)for(const t of [1,2])if(filter==='both'||+filter===t)found.push(...recommend(original,t,12))
  paint()
  if(assist)analyzeIdea();else quickDiscovery()
@@ -521,7 +609,7 @@ function paint(){
  const missing=analysisState?.phase==='done'?[]:intent.main.filter(w=>!found.some(x=>x.direct.includes(w))).slice(0,3)
  const query=intent.main.filter(w=>!projectWords.some(x=>tokens(x).includes(w))).slice(0,5).join(' ')
  const publicSearch=`${filter!=='1'?'<details class="external" '+(!found.length?'open':'')+'><summary>Search more repositories on GitHub</summary><div class="minor">Only the keywords below are sent to GitHub when you search.</div><div class="row"><input id="publicQuery" aria-label="Public GitHub keywords" maxlength="140" value="'+esc(query)+'">'+btn('Search GitHub','remote','primary')+'</div><div id="live"></div></details>':''}`
- if(assist&&projectPlan&&analysisState?.phase==='done'){$('results').innerHTML=(githubStatus?box(githubStatus):'')+planHTML()+publicSearch;return}
+ if((assist||projectPlan?.solution)&&projectPlan&&analysisState?.phase==='done'){$('results').innerHTML=(githubStatus?box(githubStatus):'')+planHTML()+publicSearch;return}
  if(assist){$('results').innerHTML='<div id="aiPanel">'+aiPanel()+'</div>';return}
  $('results').innerHTML=`${githubStatus?box(githubStatus):''}<div id="aiPanel">${aiPanel()}</div><div class="row summary"><h2>${found.length?'Your shortlist':'Try a more specific search'}</h2>${found.length?btn('Copy idea & picks','share'):''}${stack.length?btn('My stack ('+stack.length+')','goto:5'):''}</div>
  <div class="minor">${missing.length?'No direct match for '+esc(missing.join(', '))+'. ':''}${intent.excluded.size?'Excluded '+esc([...intent.excluded].join(', '))+'. ':''}${analysisState?.phase==='done'?'AI picks appear first.':'Quick results use topics, stars and community feedback.'} Review the source before installing.</div>
@@ -543,7 +631,7 @@ action('remote',async()=>{
  }catch(e){el.textContent='GitHub search unavailable. '+e.message}
 })
 action('roadmap',()=>{
- const lines=['# Project plan',lastGoal,...projectPlan.assumptions,'']
+ const lines=[projectPlan.solution?'# Tools to try':'# Project plan',lastGoal,...projectPlan.assumptions,'']
  for(const n of projectPlan.need){
   lines.push('## '+(n.optional?'Optional · ':'')+n.label,n.why,stageContext(n),'- [ ] '+n.how)
   for(const d of n.items)lines.push('- [ ] Review '+d.name+' https://github.com/'+d.repo+(d.t===1?'/tree/'+d.rev+'/'+(d.prefix||''):''))
@@ -566,7 +654,7 @@ async function copyPlan(){
 }
 
 action('share',async()=>{
- if(projectPlan&&assist)return copyPlan()
+ if(projectPlan&&(assist||projectPlan.solution))return copyPlan()
  const lines=[lastGoal,analysisState?.workflow||'','']
  for(const t of [1,2])for(const x of found.filter(x=>x.d.t===t&&(!analysisState?.workflow||x.advice)).slice(0,2)){
  const d=x.d

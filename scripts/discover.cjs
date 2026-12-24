@@ -4,7 +4,7 @@ const {day,index,quality,candidate,growth}=require('../public/discovery')
 const {topics}=require('../lib/topics.cjs')
 const {resourceCategories}=require('../public/categories')
 const {partitions,PAGE}=require('./partitions.cjs')
-const base=require('../public/catalog.json').rows
+const base=require('../public/catalog.json').rows.concat(require('../public/solution-tools.json'))
 const now=Date.now(),today=Math.floor(now/day)
 const safeTopic=t=>/^[a-z0-9][a-z0-9-]{1,49}$/.test(t)
 function queries(state,limit){

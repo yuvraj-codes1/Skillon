@@ -41,6 +41,7 @@ const guides='<div id="browseGuides"><a href="/resource-library">Browse 100 reso
 // Compute the static topic index once per build instead of on every visitor's device.
 const {resourceCategories}=require('./public/categories.js')
 const catalog=JSON.parse(fs.readFileSync('public/catalog.json','utf8'))
+catalog.rows.push(...require('./public/solution-tools.json'))
 catalog.topicIndex=catalog.rows.map(resourceCategories)
 save('catalog.json',JSON.stringify(catalog))
 const html=fs.readFileSync('public/index.html','utf8')

@@ -1,9 +1,8 @@
 'use strict'
 // Each step describes a deliverable. Names below are lookup hints, never fabricated results.
 function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=null){
- const clean=idea.toLowerCase().replace(/[-_]/g,' ').replace(/\s+/g,' ')
- const excluded=new Set()
- const text=clean.replace(/\b(?:without|except|excluding|avoid|no|not|don't use|do not use)\s+(?:using |any )?([a-z0-9.]+)/g,(_,word)=>{excluded.add(word.replace(/\.$/,''));return ''})
+ const {text:positive,excluded}=studioIntent(idea)
+ const text=positive.toLowerCase().replace(/[-_]/g,' ').replace(/\s+/g,' ')
  const has=re=>re.test(text)
  const website=has(/\b(web\s*(site|page|app)s?|site|landing page|web development|online portal|web portal|web platform|frontend|front end)\b/)
  const game=has(/\b(games?|gaming|gamedev|godot|unity|unreal engine|platformer|rpg)\b/)
@@ -18,7 +17,8 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  const name=(d.slug||d.repo).toLowerCase()
  if(excluded.size){
  const words=(name+' '+d.repo+' '+(d.summary||'')+' '+(d.t===2?d.desc:'')).toLowerCase().split(/[^a-z0-9.]+/)
- if([...excluded].some(w=>words.includes(w)||name.includes(w+'-')||name.includes('/'+w)))continue
+ const tags=tokens(d.name+' '+(d.topics||[]).join(' '))
+ if([...excluded].some(w=>words.includes(w)||tags.includes(w)||name.includes(w+'-')||name.includes('/'+w)))continue
  }
  byKey.set(d.key,d)
  if(d.t===2)repos.set(name,d)
@@ -113,7 +113,13 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  }
 
  const requirements=[
- [/\b(transcribe|transcription|speech to text|audio to text)\b/,'Audio transcription','transcribe audio-transcriber','','A transcript provides text you can search, edit or turn into captions.','Transcribe one short recording. Check names and timing against the audio before processing a full recording.'],
+ [/\b(?:telegram)\b.*(?:alert|bot|notify|message)|\bbot\b.*telegram/,'Telegram bot','telegram-bot-builder telegram-bot-messaging','python-telegram-bot/python-telegram-bot','Deliver updates to the right conversation.','Use a private test chat. Send one sample alert, then check that a retry does not duplicate it.'],
+ [/\b(?:opencv|object detection|computer vision|image recognition)\b/,'Computer vision','opencv','opencv/opencv spmallick/learnopencv','A frame pipeline lets you test detection independently of the camera.','Run the detector on one labelled frame. Compare misses and false positives before measuring live frame rate.'],
+ [/\b(?:resize|crop|compress|exif|watermark|resizing|thumbnail)\w*\b.*\b(?:jpeg|png|photos?|images?)\b|\b(?:jpeg|png|photos?|images?)\b.*\b(?:resize|crop|compress|exif|watermark|resizing|thumbnail)\w*\b/,'Image processing','image-processing image-optimization',has(/\bpython\b/)?'python-pillow/pillow':'imagemagick/imagemagick','Batch edits should preserve the originals and produce consistent output.',has(/\bexif\b/)?'Resize a copy, strip EXIF metadata and verify orientation, dimensions and the absence of GPS tags.':'Process one copy and compare the dimensions and quality before running a batch.'],
+ [/\b(?:barcodes?|qr codes?)\b/,'Code scanning','barcode-scanner qr-code-scanner',has(/flutter/)?'juliansteenbakker/mobile_scanner':'zxing/zxing','A scan should resolve to the right record.','Scan a known code, an unknown code and a duplicate. Check the result for each.'],
+ [/\b(?:recipes?|meal plan\w*|grocery list)\b/,'Recipes and ingredients','recipe-manager meal-planning','mealie-recipes/mealie tandoorrecipes/recipes','Ingredient quantities need consistent units before combining recipes.','Scale two recipes to the same serving count. Combine matching ingredients and verify the shopping list by hand.'],
+
+ [/\b(transcrib(?:e|ing)|whisper|transcription|speech to text|audio to text)\b/,'Audio transcription','multimodal-whisper transcribe audio-transcriber','openai/whisper','A transcript provides text you can search, edit or turn into captions.','Transcribe one short recording. Check names and timing against the audio before processing a full recording.'],
  [/\bdiscord\b.*\bbot\b|\bbot\b.*\bdiscord\b/,'Discord bot','discord-bot-architect','','The bot needs a defined set of commands and events.','Try one command in a private test server and verify that it only responds in the intended channel.'],
  [/\breact\b(?! native)|next\.?js/,'React component architecture','react-best-practices react-patterns','','Make the interface reusable and avoid unnecessary data loading.','Split the primary screen into components and test loading, empty and error states.'],
  [/resume|\bcv\b/,'Build the résumé','resume-section-builder resume-formatter','amruthpillai/reactive-resume','Use one data structure for editing and exporting a résumé.','Create one experience entry with role, dates and outcomes. Check the PDF and onscreen rendering.'],
@@ -132,8 +138,8 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  [/invoice|invoicing/,'Invoicing','payment-accounting','invoiceninja/invoiceninja','Track issued bills separately from received payments.','Test a draft invoice, a partial payment and the outstanding balance.'],
  [/stripe|payments?|checkout|razorpay|billing|subscriptions?/,'Payment integration',has(/stripe/)?'stripe-integration stripe-integration-expert':'payment-integration',has(/razorpay/)?'razorpay/razorpay-node':has(/subscription/)?'stripe-samples/subscription-use-cases':'stripe-samples/checkout-one-time-payments','A payment flow needs clear success, cancellation and failure states.','Use a sandbox transaction. Verify order status on the server and test duplicate confirmations.'],
  [/shopping|ecommerce|e commerce|online shop|storefront|\bcart\b|online store/,'Product and order management','database-schema-designer','medusajs/medusa','A store needs products, baskets and consistent order records.','Prototype a cart with two products. Check stock levels and totals when a quantity changes.'],
- [/login|sign in|sign up|authenticat|oauth|accounts?|roles?|permissions/,'Identity and access','auth-implementation-patterns clerk-auth',has(/clerk/)?'clerk/nextjs-auth-starter-template':'supabase/supabase','Keep private features limited to the right users.','Define the roles and test that each can only see and change its own permitted records.'],
- [/database|postgres|supabase|sql\b/,'Persistent data','database-schema-designer supabase-postgres-best-practices',has(/mysql|sqlite/)?'':'supabase/supabase','Reliable storage needs explicit relationships and constraints.','Sketch the core records, then test inserts, edits and duplicate rejection with sample data.'],
+ [/\blogin\b|sign in|sign up|authenticat|oauth|user accounts?|\broles?\b|permissions/,'Identity and access','auth-implementation-patterns clerk-auth',has(/clerk/)?'clerk/nextjs-auth-starter-template':'supabase/supabase','Keep private features limited to the right users.','Define the roles and test that each can only see and change its own permitted records.'],
+ [/database|postgres|supabase|sql\b/,'Persistent data',has(/sqlite/)?'sqlite-development sqlite':'database-schema-designer supabase-postgres-best-practices',has(/mysql|sqlite|offline/)?'':'supabase/supabase','Reliable storage needs explicit relationships and constraints.','Sketch the core records, then test inserts, edits and duplicate rejection with sample data.'],
  [/chatbot|chat bot|chat assistant|conversational/,'Conversation design','chatbot-flow-design','open-webui/open-webui','A chat interface needs to handle unclear or unsupported questions.','Write three realistic questions, a follow-up and a case where the system should ask for clarification.'],
  [/pdf|scanned|ocr/,'Document extraction',has(/scanned|ocr/)?'ocr-web-service-automation pdf':'pdf convert-pdf-to-md','','Source text and page numbers need to survive extraction.','Extract one page with a table and check it against the original. Flag scans that require OCR.'],
  [/\brag\b|retrieval|knowledge base|ask.*document|questions.*pdf|chat.*pdf|citations/,'Answers grounded in documents','rag-implementation rag-architect rag-engineer','mintplex-labs/anything-llm langchain-ai/langchain','Retrieval lets answers refer back to the relevant passage.','Index two documents. Ask one question with a known source and one without. Require a citation or an explicit no-answer response.'],
@@ -141,7 +147,7 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  [/remind\b|reminders?|notifications?|sms\b|twilio/,'Notifications','notification-reminder-hub twilio-communications','','Reminders need a trigger and a way to avoid duplicate sends.','Test a reminder on a sample account. Cancel the event and verify that no stale notification is sent.'],
  [/workflows?|automat(e|ing|ion)/,'Workflow automation','workflow-automation n8n-workflow-patterns','n8n-io/n8n','Repeated steps can be connected to a trigger.','Run one sample record through the workflow twice. Confirm it does not create duplicate results.'],
  [/machine learning|classifier|prediction|classification/,'Machine learning','machine-learning-engineer ml-engineer','microsoft/ml-for-beginners','Establish whether a model improves on a simple baseline.','Hold out examples for testing, choose a metric and compare errors against the baseline.'],
- [/videos?|motion graphics/,'Video production','remotion-best-practices video-generation','remotion-dev/remotion','Plan scenes and timing before rendering.','Make a five-second preview and check aspect ratio, text size and transitions.'],
+ [/video (?:production|editing|creation|generation)|(?:make|create|generate|edit) (?:a |short )*videos?|motion graphics/,'Video production','remotion-best-practices video-generation','remotion-dev/remotion','Plan scenes and timing before rendering.','Make a five-second preview and check aspect ratio, text size and transitions.'],
  [/social media|instagram|linkedin posts/,'Social content','social-media-manager social-content','gitroomhq/postiz-app','A publishing plan connects each post to an audience.','Draft a week of posts. Preview platform-specific formats without publishing.'],
  [/\bmap\b|navigation app|gps|travel planner/,'Maps and routes',has(/offline/)?'':'google-maps-automation','organicmaps/organicmaps nextcloud/maps','Show locations and help users plan routes.','Try two known points and verify the route and fallback for an unknown location.'],
  [/inventory|stock levels/,'Inventory management','inventory-stock-reconciliation inventory-demand-planning','','Keep stock changes traceable.','Record a receipt, sale and return. Compare the expected and actual balance.']
@@ -171,7 +177,7 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  const terms=new Set(unused.filter(w=>w.length>=4&&!/^(create|build|tool|website|free|data|app|user|system|platform|online|project|mobile|simple|design|application|support|with|using|from|that)$/.test(w)))
  if(terms.size)for(const d of byKey.values()){
   const name=d.repo.split('/').pop().toLowerCase()
-  const named=d.t===2&&terms.has(name)&&!/^(docs|examples|course|tutorial|awesome|server|client|website|game|search|model|dashboard)$/.test(name)
+  const named=d.t===2&&terms.has(name)&&!/^(python|typescript|javascript|interviews?|desktop|account|email|monthly|file|files|offline|mobile|phone|laptop|photos?|excel|website|friends|school|data|video|app)$/.test(name)&&!/^(docs|examples|course|tutorial|awesome|server|client|website|game|search|model|dashboard)$/.test(name)
   if(!named&&(terms.size<2||new Set(d.name.toLowerCase().split(/[^a-z0-9]+/).filter(w=>terms.has(w))).size<2))continue
   if(named)exact.add(d.key)
   scores.set(d.key,Math.max(scores.get(d.key)||0,named?.85:.69))
@@ -182,9 +188,15 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  const d=byKey.get(k)
  if(!d||handled.has(resourceId(d)))continue
  const title=tokens(d.name+' '+(d.topics||[]).join(' '))
- const generic=/^(shop|track|scanning|scan|offline|making|process|custom|personal|ai|management|website|web|game|3d|2d|site|system|delivery|shared|chat|review|tool|data|export|design|school|education|institute|schedule|document|payment|service|online|code|mobile|development|analysis|software|business|build|local|cloud|automate|personal|open|source|test|summary|design|client|team|content|digital|platform|learn|project|new|fast|free)$/
+ const generic=/^(stream|metadata|clips?|sales|monthly|file|csv|remove|live|interviews?|alerts?|photos?|desktop|apis?|daily|monthly|using|simple|getting|want|users?|shop|track|scanning|scan|offline|making|process|custom|personal|ai|management|website|web|game|3d|2d|site|system|delivery|shared|chat|review|tool|data|export|design|school|education|institute|schedule|document|payment|service|online|code|mobile|development|analysis|software|business|build|local|cloud|automate|personal|open|source|test|summary|design|client|team|content|digital|platform|learn|project|new|fast|free)$/
  const anchors=direct.filter(w=>title.includes(w)&&!generic.test(w))
  if(!anchors.length)continue
+ // A single shared tag is not enough to add an unrelated project to an existing plan.
+ if(handled.size&&!exact.has(k)&&anchors.length<Math.min(3,terms.size))continue
+ if(anchors.length===1&&!exact.has(k)&&(handled.size||terms.size>1))continue
+ if(anchors.length===1&&exact.has(k)&&/^(budget|track|invoice|convert|dashboard|image|expense|chat|model|tools|control|report|schedule)$/.test(anchors[0]))continue
+ if(anchors.length===1&&/^(desktop|interviews?|account|accounts|monthly|personal|friends|school|laptop|phone|photos?|files?|csv|using|making|tool|tools|with|want|live|online|automatic|existing|cli|users?|project|based|local|simple)$/.test(anchors[0]))continue
+ if(anchors.length===1&&/^(python|javascript|typescript|java|rust|react|flutter|android|ios)$/.test(anchors[0])&&direct.length>2)continue
  // A tool tailored to another platform isn't a general match for a shared task.
  if(title.some(t=>['odoo','azure','aws','gcp','apify','shopify','wordpress','github','salesforce','magento','woocommerce','blender','youtube','slack','discord','twilio','notion','telegram','figma','android','ios','stripe','firebase','supabase','react','vue','flutter','unity','godot','unreal'].includes(t)&&!direct.includes(t)))continue
  if(title.some(t=>['audit','debug','migration','scraper','voiceover','reframe','summary','generation','recovery','monitoring','hardening','review','marketing','automation','security'].includes(t)&&!direct.includes(t))&&anchors.length===1)continue
@@ -215,3 +227,73 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  return {need,tags,assumptions,excluded:[...excluded]}
 }
 
+
+function solutionPlan(problem,rows,kind){
+ const {s,control,android,apple,terms,excluded}=problem
+ const plan={solution:true,need:[],tags:[],assumptions:[],excluded:[...excluded]}
+ const add=(d,label,why,how)=>plan.need.push({label,why,how,items:[d],optional:!!plan.need.length})
+ if(control){
+  plan.specific=true
+  if(apple){
+   plan.assumptions.push('scrcpy requires Android. I could not verify a compatible iPhone or iPad tool for forwarding laptop input. Check whether the game supports a keyboard or controller paired directly with your device.')
+   return plan
+  }
+  if(!android)plan.assumptions.push('Assuming Android. This method does not work on an iPhone.')
+  const d=rows.find(d=>d.repo.toLowerCase()==='genymobile/scrcpy'&&d.t===2)
+  if(!d||kind==='1'||excluded.has('scrcpy')||excluded.has('android')){
+   plan.assumptions.push(kind==='1'?'Select repositories to see device-control software.':'No compatible input tool could be verified with these constraints.')
+   return plan
+  }
+  const wireless=/wireless|wi.fi|wifi/.test(s)||excluded.has('usb')&&!/usb debugging/.test(problem.raw)
+  if(/bluetooth/.test(s)&&!/usb|wi.fi|wifi/.test(s)||wireless&&/no (?:usb )?debugging|without (?:usb )?debugging/.test(problem.raw||'')){
+   plan.assumptions.push('I could not verify a tool for this connection. scrcpy needs USB for OTG or an authorized debugging connection for wireless control.')
+   return plan
+  }
+  plan.assumptions.push('Check whether your game allows external controls and supports keyboard and mouse input. This does not convert touch controls into keys.')
+  add(d,'Control Android with your computer keyboard and mouse',
+   'scrcpy can forward physical keyboard and mouse input from Windows, macOS or Linux to Android.',
+   wireless?'Install scrcpy from the official release instructions. On a trusted network, pair Android 11 or later using wireless debugging and adb. Run scrcpy --keyboard=uhid --mouse=uhid and test typing in Notes. Disable wireless debugging afterwards.':'Install scrcpy using the official release instructions. Connect the unlocked phone with a USB data cable and run scrcpy --otg on the computer. Test typing in Notes before opening the game. OTG keeps the display on the phone and needs no USB debugging.')
+  return plan
+ }
+ const platforms=[['windows','win32'],['macos','mac'],['linux','ubuntu'],['android'],['ios','iphone']]
+ const wanted=platforms.filter(group=>group.some(w=>terms.includes(taskWords.get(w)||w)))
+ const topic=terms.filter(w=>!platforms.flat().includes(w))
+ const actions=topic.filter(w=>/^(transfer|sync|record|compress|merge|split|convert|resize|remove|restore|mirror|backup|transcribe|organize|extract|edit|translate|detect|monitor|rename|ocr|scan)$/.test(w))
+ const ranked=[]
+ for(const d of rows){
+  if(kind!=='both'&&+kind!==d.t||d.t===1&&kind!=='1')continue
+  const name=[d.name,d.repo,...(d.topics||[])].join(' ').toLowerCase()
+  const desc=[d.summary,d.desc,d.capabilities].join(' ').toLowerCase()
+  const evidence=new Set(taskTokens(name+' '+desc)),title=new Set(taskTokens(name))
+  if([...excluded].some(w=>evidence.has(taskWords.get(w)||w)||tokens(name).includes(w)))continue
+  if(/offline|without internet/.test(problem.raw)&&/cloud.only|requires internet|online.only/.test(desc))continue
+  const supported=platforms.filter(g=>g.some(w=>evidence.has(w)))
+  if(wanted.length&&supported.length&&wanted.some(g=>!supported.includes(g))&&!/cross.platform|multi.platform/.test(desc))continue
+  const hit=topic.filter(w=>evidence.has(w))
+  const named=topic.includes(d.name.toLowerCase())
+  if(!named&&topic.length>1&&hit.length<2)continue
+  if(problem.reference&&topic.some(w=>/^(unity|godot|unreal|flutter|angular|django|vue|nextjs|rails|laravel|swift|kotlin|rust|spring|fastapi)$/.test(w)&&!evidence.has(w)))continue
+  if(!named&&actions.length&&!actions.some(w=>hit.includes(w)))continue
+  if(!named&&topic.includes('password')&&!hit.includes('password'))continue
+  if(!named&&topic.includes('ocr')&&!hit.includes('ocr'))continue
+  if(!named&&(hit.length<Math.min(2,topic.length)||!hit.length||hit.length/topic.length<.5))continue
+  if(!named&&/\b(awesome|tutorial|examples|course|roadmap|interview.questions)\b/.test(name))continue
+  const score=hit.length*6+hit.filter(w=>title.has(w)).length*1.5+Number(named)*8+
+   Math.min(2,Math.log10(1+(d.stars||0))*.4)+wanted.filter(g=>supported.includes(g)).length*2+
+   (d.instructions?6:0)-(/\b(sdk|framework|library|wrapper|plugin)\b/.test(name+' '+desc)?4:0)
+  ranked.push({d,score,hit})
+ }
+ ranked.sort((a,b)=>b.score-a.score||a.d.key.localeCompare(b.d.key))
+ const seen=new Set()
+ for(const {d,score,hit} of ranked){
+  if(plan.need.length===4||score<ranked[0].score*.79)break
+  const id=resourceId(d)
+  if(seen.has(id))continue
+  seen.add(id)
+  add(d,d.name,d.capabilities||'Matches '+hit.join(', ')+'. '+(d.summary||d.desc||'').slice(0,210),
+    d.instructions||'Open the README and check the supported platforms and installation section. Try the documented example on a copy of your data before using the tool on the originals.')
+ }
+ if(!plan.need.length)plan.assumptions.push('No close match in the current catalog. Add the device, input format or exact error to narrow the search.')
+ else if(wanted.length||/offline/.test(problem.raw))plan.assumptions.push('Check the project documentation for your OS version and connection requirements before installing.')
+ return plan
+}

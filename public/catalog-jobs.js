@@ -114,7 +114,7 @@ const CatalogJobs=(()=>{
   entry.job=(async()=>{
    for(let start=0;start<entry.size;start+=1024){
     if(entry!==seeded)throw Error('Catalog changed')
-    const rows=snapshot.slice(start,start+1024).map(({key,name,slug,repo,t,topics,desc,summary,stars})=>({key,name,slug,repo,t,topics,desc,summary,stars}))
+    const rows=snapshot.slice(start,start+1024).map(({key,name,slug,repo,t,topics,desc,summary,stars,capabilities,instructions})=>({key,name,slug,repo,t,topics,desc,summary,stars,capabilities,instructions}))
     await run('seed',{reset:start===0,rows})
     await yieldCatalog()
    }
@@ -127,35 +127,62 @@ const CatalogJobs=(()=>{
   const hints=new Set()
   const local=data.filter(d=>!CatalogPages.remote.has(d))
   const ratings=account.ratings||{}
-  const fallback=makePlan(idea,local,result,kind,ratings,inspection,hints)
-  if(!local.length||signal.aborted)return fallback
+  const problem=!inspection&&!relatedMatches&&practicalIntent(idea)
+  const fallback=()=>problem?solutionPlan(problem,local,kind):makePlan(idea,local,result,kind,ratings,inspection)
+  if(problem?.control||!local.length||signal.aborted)return fallback()
   const {main,expanded,excluded}=interpret(idea)
   try{
-   const neighbors=new Map()
+   const job=prepare(local)
    const lookup=new Map(local.map(d=>[d.key,d]))
+   const picks=new Set(),neighbors=new Map()
    for(const group of result.matches||[])for(const [key,score] of group){
-    if(score<.65||!lookup.has(key))continue
+    if(!lookup.has(key))continue
+    picks.add(lookup.get(key))
+    if(score<.65)continue
     for(const word of tokens(lookup.get(key).name)){
      if(!excluded.has(word))neighbors.set(word,(neighbors.get(word)||0)+score)
     }
    }
-   const related=new Set([...expanded.keys(),...[...neighbors].filter(([,v])=>v>1.5).map(([w])=>w)])
-   await prepare(local)
-   if(signal.aborted)return fallback
-   const found=await run('studio',{channel:relatedMatches?'search':'plan',count,kind,hints,main:new Set(main),expanded:related,excluded})
-   if(signal.aborted)return fallback
-   const rows=[]
-   for(const x of found){
-    if(x.local)x.d=lookup.get(x.d.key)
-    else rows.push(CatalogPages.remember(x.d))
+   if(!problem){
+    // Collect explicit requirement hints without scanning the full catalog twice.
+    makePlan(idea,[],{},kind,ratings,inspection,hints)
+    for(const d of local)if(hints.has((d.slug||d.repo).toLowerCase()))picks.add(d)
    }
+   const related=new Set([...expanded.keys(),...[...neighbors].filter(([,v])=>v>1.5).map(([w])=>w)])
+   await job
+   if(signal.aborted)return fallback()
+   const found=problem?await run('solve',{terms:problem.terms,count,kind}):await run('studio',{channel:relatedMatches?'search':'plan',count,kind,hints,main:new Set(main),expanded:related,excluded})
+   if(signal.aborted)return fallback()
+   for(const x of found){
+    x.d=x.local?lookup.get(x.d.key):CatalogPages.remember(x.d)
+    if(x.d)picks.add(x.d)
+   }
+   if(problem)return solutionPlan(problem,[...picks],kind)
    if(relatedMatches)relatedMatches.push(...found.filter(x=>x.d&&x.direct))
    const scores=found.filter(x=>x.d).map(x=>[x.d.key,x.score])
-   return makePlan(idea,local.concat(rows),{matches:[...(result.matches||[]),scores]},kind,ratings,inspection)
+   const plan=makePlan(idea,[...picks],{matches:[...(result.matches||[]),scores]},kind,ratings,inspection)
+   // Find reference implementations by description for unfamiliar domains.
+   if(!relatedMatches&&kind!=='1'&&!plan.need.some(n=>n.items.some(d=>d.t===2))){
+    const parsed=studioIntent(idea)
+    const terms=taskTokens(parsed.text).filter(w=>!/^(website|dashboard|bot|api|cli|site|game|web|design|features?|project|data|development|online|mobile|android|windows|ios|linux|python|javascript|typescript|react)$/.test(w)).slice(0,24)
+    if(terms.length>=2&&!signal.aborted){
+     const extra=await run('solve',{terms,count,kind:'2'}).catch(()=>[])
+     const rows=extra.map(x=>x.local?lookup.get(x.d.key):CatalogPages.remember(x.d)).filter(Boolean)
+     const matches=solutionPlan({...parsed,terms,reference:true,raw:idea.toLowerCase()},rows,'2')
+     for(const n of matches.need.slice(0,2)){
+      const d=n.items[0]
+      plan.need.push({...n,optional:plan.need.some(step=>step.items.length),label:'Reference project · '+d.name,how:'Open the README and run the smallest documented example with sample data. Check the license before reusing code.'})
+     }
+    }
+   }
+   return plan
   }catch{
    if(!signal.aborted)githubStatus='Archive temporarily unavailable. Using local matches.'
-   return fallback
+   return fallback()
   }
  }
- return {directory,download,plan,invalidate}
+ function warm(){
+  if(data.length)prepare(data.filter(d=>!CatalogPages.remote.has(d))).catch(()=>{})
+ }
+ return {directory,download,plan,invalidate,warm}
 })()

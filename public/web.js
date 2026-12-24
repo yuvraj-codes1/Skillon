@@ -109,6 +109,26 @@ function discovery({catalog,library,extra,snapshots,safeRepo,digest,category,sav
  return {score:Math.round(tests.filter(x=>x[1]).length*100/tests.length),tests,flags,tokens:Math.ceil(text.length/4),tools}
 }
 
+ // Resolve by GitHub ID and normalized name before persisting the winning row.
+ window.saveStudioRepo=async(d,signal)=>{
+  signal.throwIfAborted()
+  const archived=CatalogTerms.overlap(Archive.latest?.cold?.repoIds,[d])
+  if(archived.has(d.githubId)){
+   const old=await CatalogPages.byKey(d.key).catch(()=>null)
+   return {row:old||CatalogPages.remember(d),saved:false}
+  }
+  const old=Discovery.index([...data,...additions.values()])(d)
+  if(old)return {row:old,saved:false}
+  additions.set(d.key,d)
+  persist()
+  data.push(d)
+  let stored=false
+  try{stored=JSON.parse(localStorage.getItem('skillon.public')||'[]').some(x=>x.githubId===d.githubId&&x.t===2)}catch{}
+  return {row:d,saved:stored,added:true}
+ }
+ window.findStudioRepo=args=>GitHubMatch.find({...args,fetchJSON:github})
+
+
  const publicSearch=discovery({catalog:()=>data,extra:additions,library:additions,snapshots,safeRepo,digest,category:()=>6,save:persist,fetchJSON:github})
  // Continue through narrower creation windows when GitHub's 1,000-hit ceiling is reached.
  window.searchPage=async(q,cursor)=>{
@@ -160,7 +180,8 @@ function discovery({catalog,library,extra,snapshots,safeRepo,digest,category,sav
  if(!additions.size)return result
  const rows=new Map(result.rows.map(d=>[d.key,d]))
  const add=Discovery.index(result.rows)
- for(const [k,d] of additions)if(!rows.has(k)&&!add(d))rows.set(k,d)
+ const archived=CatalogTerms.overlap(result.applied?.cold?.repoIds,[...additions.values()])
+ for(const [k,d] of additions)if(!rows.has(k)&&!(d.t===2&&archived.has(d.githubId))&&!add(d))rows.set(k,d)
  return {...result,rows:[...rows.values()]}
  }
  

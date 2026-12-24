@@ -79,6 +79,7 @@ async function run(dir,api,small=false){
   result.items.forEach(observe)
  }
  if(!seen.size)throw Error('No usable search results. Preserving previous snapshot.')
+ if(!small)await require('./studio-queue.cjs').processQueue(api,observe)
  // Refresh a stable cohort daily so star comparisons use real observations.
  if(!small){
   const cohort=rows

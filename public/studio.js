@@ -230,15 +230,45 @@ function aiPanel(){
 let autoGithub=local('autoGithub',true),githubStatus=''
 function publicKeywords(){
  if(goal==='Project recommendations')return []
- const safe=goal.replace(/https?:\/\/\S+|\S+@\S+|\S*[\\/_=]\S*|\b\S*\d{5,}\S*\b|\b(?:password|secret|token|key)\s*[:=]?\s*\S+/gi,' ')
+ const safe=goal.replace(/\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]+|\b(?:api[ _-]?key|password|secret|token)\s+(?:is\s+)?\S+/gi,' ').replace(/https?:\/\/\S+|\S+@\S+|\S*[\\/_=]\S*|\b\S*\d{5,}\S*\b|\b(?:password|secret|token|key)\s*[:=]?\s*\S+/gi,' ')
  const generic=/^(making|made|good|working|friends|school|personal|software|something|anything|create|design|digital|free|modern|smart|cool|great|awesome|company|business|client|startup|professional|website|project|really|very|want|feature|features|online|develop|using|build|basic|custom|simple|new|like|similar|web|solution|help|tool|tools|looking|best|great|user|manage|management|service|provide|include|people|platform|work|available|specific|please|technology|support|different|based|way|needs|able|well|better|easy|including|etc|useful|productivity|output|input|making|thing|stuff|need|provide|provide|local|open|source)$/
  const words=interpret(safe).main.filter(w=>/^[\p{L}][\p{L}\p{N}]{1,29}$/u.test(w)&&!generic.test(w)&&!projectWords.some(x=>tokens(x).includes(w)))
  const tools=tokens(safe.match(/\b(?:using|built with|based on|integrate with)\s+([\w.+-]+)/i)?.[1]||'')
  return [...new Set([...tools.filter(w=>words.includes(w)),...words])]
 }
+async function findMissingRepo(ctrl,words,requestId,required){
+ const problem=projectPlan?.solution?practicalIntent(original):null
+ const spec=problem||{...studioIntent(original),raw:original.toLowerCase(),terms:taskTokens(words.join(' ')),reference:true}
+ if(!spec.terms.length||!GitHubMatch.queries(words).length){githubStatus='Add a more specific task or tool name for GitHub search.';return}
+ const current=()=>!ctrl.signal.aborted&&round===requestId&&autoGithub
+ const skip=new Set(found.map(x=>resourceId(x.d)))
+ const match=await window.findStudioRepo({words,required,problem:spec,skip,signal:ctrl.signal})
+ if(!current())return
+ if(!match){githubStatus='No reliable additional repository found on GitHub.';return}
+ const saved=await window.saveStudioRepo(match.items[0],ctrl.signal)
+ if(!current())return
+ const d=saved.row
+ match.items=[d]
+ if(saved.added){indexed=null;CatalogJobs.invalidate();repoOptions();render()}
+ if(projectPlan){
+  if(problem&&!projectPlan.need.length)projectPlan.assumptions=['Check platform support and installation instructions in the README before using the tool.']
+  match.optional=found.length>0&&!required
+  if(required)projectPlan.need.unshift(match)
+  else projectPlan.need.push(match)
+  found=makeRows(projectPlan)
+ }else found.push({d,direct:words,why:match.why})
+ githubStatus=saved.added?(saved.saved?'Saved in this browser.':'Available for this session.'):'Found in the existing catalog.'
+ paint()
+ if(!saved.added)return
+ try{
+  const response=await fetch('/api/community?action=suggest',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json','X-Skillon':'community'},body:JSON.stringify({id:d.githubId}),signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(6500)])})
+  if(!response.ok||!(await response.json()).queued)throw Error('Queue unavailable')
+  if(current())githubStatus+=' Submitted for the next catalog check.'
+ }catch{if(current())githubStatus+=' Shared catalog submission unavailable.'}
+}
+
 async function fillGaps(ctrl){
  if(!autoGithub||ctrl.signal.aborted)return
- if(projectPlan?.specific||projectPlan?.solution&&found.length)return
  const words=publicKeywords()
  if(!words.length)return
  const covered=new Set(found.flatMap(({d})=>tokens([d.name,d.repo,d.summary||'',d.t===2?d.desc:'',...(d.topics||[])].join(' '))))
@@ -246,15 +276,21 @@ async function fillGaps(ctrl){
  const missing=(projectPlan?.solution?[2]:[1,2]).filter(t=>(filter==='both'||+filter===t)&&!found.some(x=>x.d.t===t))
  const required=tokens(goal.match(/\b(?:using|built with|based on|integrate with)\s+([\w.+-]+)/i)?.[1]||'')
  const toolGap=required.find(w=>gaps.includes(w))
+ if(projectPlan?.solution&&found.length&&!toolGap)return
  const unmatched=!!toolGap||!found.length||gaps.length===words.length||projectPlan?.need.some(n=>!n.optional&&!n.items.length)
  if(!missing.length&&!unmatched)return
  const kind=projectPlan?.solution&&filter==='both'?'2':unmatched?filter:String(missing[0])
- const chosen=toolGap?words:unmatched&&gaps.length?gaps:words
+ const chosen=toolGap?[toolGap,...words.filter(w=>w!==toolGap)]:projectPlan?.solution||gaps.length<2?words:unmatched?gaps:words
  const q=chosen.slice(0,2).join(' ')
  const requestId=round
  githubStatus='Searching public GitHub for “'+q+'”…'
  paint()
  try{
+ if(kind!=='1'&&window.findStudioRepo){
+  await findMissingRepo(ctrl,chosen,requestId,toolGap)
+  if(!ctrl.signal.aborted&&round===requestId)paint()
+  return
+ }
  const avoid=[...interpret(original).excluded]
  const cached=data.filter(d=>d.discoveryQuery===q&&(kind==='both'||d.t===+kind)&&!avoid.some(w=>tokens([d.name,d.repo,d.desc].join(' ')).includes(w)))
  if(CatalogPages.count(0,0)){
@@ -299,7 +335,7 @@ async function quickDiscovery(){
 }
 
 function aiControls(){
- return `<div id="aiControls"><div><label><input type="checkbox" id="assist" ${assist?'checked':''}> Local AI</label><span id="aiHint">${assist?'Free browser matching':'Quick matches only'}</span></div><div><label><input type="checkbox" id="autoGithub" ${autoGithub?"checked":""}> Search public GitHub</label><span>Send keywords from your idea to find and save missing matches.</span></div></div>`
+ return `<div id="aiControls"><div><label><input type="checkbox" id="assist" ${assist?'checked':''}> Local AI</label><span id="aiHint">${assist?'Free browser matching':'Quick matches only'}</span></div><div><label><input type="checkbox" id="autoGithub" ${autoGithub?"checked":""}> Search public GitHub</label><span>Send keywords to GitHub and suggest matching public repositories for the shared catalog.</span></div></div>`
 }
 action('prompt',async key=>{
  const x=found.find(x=>x.d.key===key)

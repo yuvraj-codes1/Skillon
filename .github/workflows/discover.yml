@@ -5,6 +5,7 @@ on:
     - cron: '23 3 * * *'
 permissions:
   contents: write
+  id-token: write
 concurrency:
   group: skillon-catalog
   cancel-in-progress: false
@@ -48,3 +49,5 @@ jobs:
           git add -- catalog-extra.json state.json blocks/
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'Refresh Skillon discovery data'
           remote push origin HEAD:refs/heads/skillon-data
+          cd ..
+          node scripts/studio-queue.cjs

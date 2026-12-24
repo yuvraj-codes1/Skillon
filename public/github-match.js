@@ -9,6 +9,7 @@ const GitHubMatch=(()=>{
   const focus=valid.filter(w=>!platform.test(w))
   const sorted=[...focus,...valid.filter(w=>platform.test(w))]
   const variants=[sorted.slice(0,3),sorted.slice(0,2),sorted.slice(1,3)]
+  if(sorted.includes('compress')&&focus.length>1)variants.splice(1,0,[focus.find(w=>w!=='compress'),'optimizer'])
   if(sorted.length===2)variants.push(sorted.map(w=>taskTokens(w)[0]||w))
   return [...new Set(variants.filter(a=>a.length>=Math.min(2,sorted.length)&&a.length).map(a=>a.join(' ')))].slice(0,3)
  }

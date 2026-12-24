@@ -51,3 +51,8 @@ test('a repository named after a framework still needs project evidence',()=>{
  const rows=['A DVR client','Multiplayer game networking for Unity'].map((desc,i)=>({desc,t:2,key:String(i),name:'unity',repo:'example'+i+'/unity'}))
  assert.deepEqual(Array.from(ctx.solutionPlan(req,rows,'both').need,n=>n.items[0].key),['1'])
 })
+test('format-sensitive fallback avoids file actions for the wrong media',()=>{
+ const rows=tools.concat({key:'ex/png',name:'oxipng',repo:'ex/png',desc:'Multithreaded PNG optimizer written in Rust',t:2})
+ const found=solve('I want to compress PNG files',rows)
+ assert.deepEqual(Array.from(found.need,n=>n.items[0].key),['ex/png'])
+})

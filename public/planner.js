@@ -259,6 +259,7 @@ function solutionPlan(problem,rows,kind){
  const platforms=[['windows','win32'],['macos','mac'],['linux','ubuntu'],['android'],['ios','iphone']]
  const wanted=platforms.filter(group=>group.some(w=>terms.includes(taskWords.get(w)||w)))
  const topic=terms.filter(w=>!platforms.flat().includes(w))
+ const formats=topic.filter(w=>/^(png|webp|svg|gif|tiff|heic|avif|pdf|epub|xlsx|csv|docx|pptx|json|xml|mp3|mp4|mkv|flac|wav|mov|m4a|webm|srt|vtt)$/.test(w))
  const actions=topic.filter(w=>/^(transfer|sync|record|compress|merge|split|convert|resize|remove|restore|mirror|backup|transcribe|organize|extract|edit|translate|detect|monitor|rename|ocr|scan)$/.test(w))
  const ranked=[]
  for(const d of rows){
@@ -270,8 +271,10 @@ function solutionPlan(problem,rows,kind){
   if(/offline|without internet/.test(problem.raw)&&/cloud.only|requires internet|online.only/.test(desc))continue
   const supported=platforms.filter(g=>g.some(w=>evidence.has(w)))
   if(wanted.length&&supported.length&&wanted.some(g=>!supported.includes(g))&&!/cross.platform|multi.platform/.test(desc))continue
+  if(formats.length&&actions.includes('compress')&&/optimi[sz]/.test(name+' '+desc))evidence.add('compress')
   const hit=topic.filter(w=>evidence.has(w))
   const named=!problem.reference&&topic.includes(d.name.toLowerCase())
+  if(formats.some(w=>!evidence.has(w)&&!name.includes(w)))continue
   if(!named&&topic.length>1&&hit.length<2)continue
   if(problem.reference&&topic.some(w=>/^(unity|godot|unreal|flutter|angular|django|vue|nextjs|rails|laravel|swift|kotlin|rust|spring|fastapi)$/.test(w)&&!evidence.has(w)))continue
   if(!named&&actions.length&&!actions.some(w=>hit.includes(w)))continue

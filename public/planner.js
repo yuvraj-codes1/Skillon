@@ -272,6 +272,11 @@ function solutionPlan(problem,rows,kind){
   const supported=platforms.filter(g=>g.some(w=>evidence.has(w)))
   if(wanted.length&&supported.length&&wanted.some(g=>!supported.includes(g))&&!/cross.platform|multi.platform/.test(desc))continue
   if(formats.length&&actions.includes('compress')&&/optimi[sz]/.test(name+' '+desc))evidence.add('compress')
+  if(problem.losslessPng){
+   // Oxipng's official README confirms lossless PNG compression; its catalog description omits the word.
+   if(d.t===2&&d.repo.toLowerCase()==='oxipng/oxipng')evidence.add('lossless')
+   else if(!/\blossless\b/.test(desc)||!/\bpng\b/.test(desc))continue
+  }
   const hit=topic.filter(w=>evidence.has(w))
   const named=!problem.reference&&topic.includes(d.name.toLowerCase())
   if(formats.some(w=>!evidence.has(w)&&!name.includes(w)))continue

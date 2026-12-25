@@ -69,7 +69,10 @@ function practicalIntent(input){
  const create=/\b(build|develop|implement|coding|create|make|making|design|write|integrate|developing|building|debug|api|sdk|cli|script|my project|working on)\b/.test(s)
  if(!control&&!explicit&&/\b(bot|dashboard|game|app|website|platform|api|project|pipeline|application|cli|service)\b/.test(s))return null
  if(!control&&(create&&!/\b(existing|ready to use)\b/.test(s)||!explicit&&!task))return null
- const terms=taskTokens(s).slice(0,40),questions=[]
+ // A verbose, lossless PNG compression brief describes one operation, not separate file/size/format tasks.
+ const losslessPng=/\bpng\b/.test(s)&&/\blossless\b/.test(s)&&/\b(?:optimi[sz]\w*|compress\w*|reduc\w*|shrink\w*)\b/.test(s)
+ const rawTerms=taskTokens(s)
+ const terms=(losslessPng?[...new Set(rawTerms.filter(w=>!['photo','file','size','format','dimension','dimensions'].includes(w)).map(w=>/^(?:optimi[sz]\w*|reduc\w*|shrink\w*)$/.test(w)?'compress':w))]:rawTerms).slice(0,40),questions=[]
  const android=/\bandroid\b/.test(s),apple=/\b(iphone|ios|ipad)\b/.test(s)
  if(control){
   if(!android&&!apple)questions.push(['Which phone do you use?', 'Android or iPhone'])
@@ -77,7 +80,7 @@ function practicalIntent(input){
   if(!excluded.has('usb')&&!/\b(usb|cable|wireless|bluetooth|wi.fi|wifi)\b/.test(s))questions.push(['Can you connect by USB or do you need wireless control?', 'USB cable or wireless only'])
  }else if(!terms.length||terms.length===1&&!task)questions.push(['What do you need the tool to do?', 'For example, merge PDF files without uploading them'])
  else if(phone&&!android&&!apple)questions.push(['Which phone do you use?', 'Android or iPhone'])
- return {raw:input.toLowerCase(),s,terms,questions,control,android,apple,excluded}
+ return {raw:input.toLowerCase(),s,terms,questions,control,android,apple,excluded,losslessPng}
 }
 
 const families=[

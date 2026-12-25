@@ -67,3 +67,37 @@ test('exact names, prefixes, partial titles and topics outrank incidental mentio
  const ranks=['python','python-tools','learn-python','alpha','beta'].map((name,i)=>w.weight({...example,name,topics:i===4?[]:['python']},q))
  assert.deepEqual(ranks,[4,3,2,1,0])
 })
+
+test('default star sort merges matching hot and cold records across pages',async()=>{
+ const html=fs.readFileSync(path.join(__dirname,'..','public','index.html'),'utf8')
+ const chosen=html.match(/<select id="sort"[^>]*>(.*?)<\/select>/s)[1]
+ assert.match(chosen,/<option>Featured<\/option><option selected>Most GitHub stars<\/option>/)
+ const w=worker()
+ const row=(key,stars,t=2,name='Python tooling')=>({...example,key:'test/'+key,repo:'test/'+key,name,stars,t})
+ const rows=[row('low',8),row('hotter',900),row('skill',1200,1),row('other',7000,2,'Unrelated project')]
+ rows[3].topics=[]
+ w.index=async()=>({count:256,blocks:['a']})
+ w.page=async()=>rows
+ w.scan=async(m,visit)=>rows.forEach(visit)
+ const initial={...query,sort:1}
+ let id=10
+ for(const filter of [{},{words:['python']},{cat:42},{words:['python'],type:2},{words:['python'],type:1}]){
+  const q={...initial,...filter,id:++id}
+  const keys=[1500,100,0],args={q,keys,offset:0,size:2}
+  const first=await w.directory(args)
+  const second=await w.directory({...args,offset:2,size:8})
+  const visible=[...first.slots,...second.slots].map(d=>typeof d==='number'?keys[~d]:d.stars)
+  assert.deepEqual(visible,visible.slice().sort((a,b)=>b-a))
+  if(filter.words)assert(!visible.includes(7000))
+  if(filter.type===2)assert(!visible.includes(1200))
+  if(filter.type===1)assert(!visible.includes(900))
+ }
+})
+
+test('regular public GitHub search requests stars descending, without changing Studio discovery',()=>{
+ const js=source('web')
+ const regular=js.slice(js.indexOf('window.searchPage='))
+ assert.match(regular,/search\/repositories\?per_page=50&sort=stars&order=desc&page=/)
+ const studio=js.slice(0,js.indexOf('window.searchPage='))
+ assert(!studio.includes('sort=stars&order=desc'))
+})

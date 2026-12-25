@@ -10,6 +10,12 @@ test('accept maintained low-star projects, reject weak, forked or archived resul
  assert(quality(d)>=45)
  for(const changes of [{description:''},{fork:true},{archived:true},{stargazers_count:0},{private:true},{pushed_at:'2001-01-01'}])assert.equal(candidate({...project,...changes}),undefined)
 })
+test('description clipping never emits a partial surrogate pair',()=>{
+ const crossing='x'.repeat(239)+'\u{1F682}'
+ assert.equal(candidate({...project,description:crossing}).desc,'x'.repeat(239))
+ const fitting='x'.repeat(238)+'\u{1F682}'
+ assert.equal(candidate({...project,description:fitting}).desc,fitting)
+})
 test('identity includes repository ID, canonical name, normalized skill slug, file hash and path',()=>{
  const d=candidate(project),s=skills(d,tree)[0],add=index([d,s])
  assert.equal(add({...d,repo:'renamed/project'}),d)
@@ -43,20 +49,27 @@ test('repeat runs preserve IDs, update stars, advance pages and survive outages'
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
  const file=path.join(dir,'catalog-extra.json')
  const calls=[]
+ const skillDesc='x'.repeat(239)+'\u{1F682}'
  let stars=21
  async function api(url){
   calls.push(url)
   if(url.startsWith('search/'))return {items:[{...project,stargazers_count:stars}],total_count:300}
   if(url.includes('/trees/'))return tree
-  if(url.includes('/blobs/'))return {encoding:'base64',content:Buffer.from('description: A useful fixture for testing projects').toString('base64')}
+  if(url.includes('/blobs/'))return {encoding:'base64',content:Buffer.from('description: '+skillDesc).toString('base64')}
   throw Error('Unexpected request')
  }
  assert.equal((await run(dir,api,true)).added,2)
+ const archived=JSON.parse(fs.readFileSync(file,'utf8'))
+ const skill=archived.rows.find(r=>r.t===1)
+ assert.equal(skill.desc,'x'.repeat(239))
+ skill.desc='x'.repeat(239)+'\uD83D'
+ fs.writeFileSync(file,JSON.stringify(archived))
  stars++
  assert.equal((await run(dir,api,true)).added,0)
  assert(calls.some(x=>x.includes('page=2&')))
  const before=fs.readFileSync(file,'utf8')
  assert(JSON.parse(before).rows.every(r=>r.stars===stars))
+ assert.equal(JSON.parse(before).rows.find(r=>r.t===1).desc,'x'.repeat(239))
  await assert.rejects(run(dir,async()=>null,true))
  assert.equal(fs.readFileSync(file,'utf8'),before)
 })

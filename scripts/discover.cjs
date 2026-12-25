@@ -1,6 +1,6 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path')
-const {day,index,quality,candidate,growth}=require('../public/discovery')
+const {day,index,quality,candidate,growth,cleanDescription}=require('../public/discovery')
 const {topics}=require('../lib/topics.cjs')
 const {resourceCategories}=require('../public/categories')
 const {partitions,PAGE}=require('./partitions.cjs')
@@ -115,13 +115,15 @@ async function run(dir,api,small=false){
   if(blob?.encoding!=='base64')continue
   const text=Buffer.from(blob.content,'base64').toString('utf8')
   const desc=text.match(/^description:\s*["']?([^\r\n]{20,240})/im)?.[1]
-  if(desc)d.desc=desc.replace(/["']$/,'')
+  if(desc)d.desc=cleanDescription(desc.replace(/["']$/,''))
  }
  for(const d of seen.values()){
   const h=state.history[d.githubId]||[]
   state.history[d.githubId]=[...h.filter(p=>p[0]>=today-31&&p[0]!==today),[today,d.stars]]
  }
  for(const d of rows){
+  // Repair previously clipped descriptions before writing or moving archived rows.
+  if(typeof d.desc==='string')d.desc=cleanDescription(d.desc)
   const latest=seen.get(d.githubId)
   if(latest){d.repo=latest.repo;d.stars=latest.stars;d.checkedAt=now;d.pushedAt=latest.pushedAt}
   d.c=resourceCategories({...d,categoryIds:[]})[0]

@@ -50,11 +50,12 @@ save('hosted.js',fs.readFileSync('public/hosted.js','utf8').replace("fetch('/cat
 const html=fs.readFileSync('public/index.html','utf8')
  .replace(/let data=\[.*?\],mode=false/,()=> 'let data='+JSON.stringify(catalog.rows.slice().sort((a,b)=>(b.stars||0)-(a.stars||0)).slice(0,48)).replaceAll('<','\\u003c')+',mode=false')
  .replace('<meta charset="utf-8">','<meta charset="utf-8"><link rel="preload" href="'+catalogURL+'" as="fetch" crossorigin>')
- .replace(/<title>[^<]+<\/title>/,()=>head('/','GitHub Repository & AI Agent Skill Finder | Skillon','Find GitHub repositories and agent skills for Claude Code, Codex and Gemini CLI. Search by task, inspect project files and compare tools in Skillon Studio.'))
+ .replace(/<title>[^<]+<\/title>/,()=>head('/','GitHub Repository & AI Agent Skill Finder | Skillon','Find GitHub repositories and AI agent skills for free. Search by task, compare GitHub stars, read SKILL.md and use Studio for project-specific recommendations.'))
  .replace('<svg id="land"','<svg aria-hidden="true" id="land"')
  .replace('<svg width="36"','<svg aria-hidden="true" width="36"')
  .replace('<svg width="23"','<svg aria-hidden="true" width="23"')
- .replace('What do you want to build?','Find AI agent skills and GitHub tools')
+ .replace('What do you want to build?','Find GitHub repositories and AI agent skills')
+ .replace('Describe your idea in Studio or search the catalog directly.','Search public GitHub projects and AI agent skills for free. Browse by category and GitHub stars, or describe your project in Studio for task-specific recommendations.')
  .replace('Next page →</button></div></div></main>',()=> 'Next page →</button></div></div>'+guides+'</main>'+footer)
  .replace("location.assign('/api/community?action=begin')","if(confirm('Sign in with GitHub? Skillon uses your username and ID for ratings, follows and published stacks. Your username appears on public stacks. Continue only if you are 18 or older and agree to this use. See Privacy policy and India DPDP notice below.'))location.assign('/api/community?action=begin')")
 let asset=0
@@ -84,7 +85,7 @@ if(/^[\w-]+\/[\w.-]+$/.test(repository)){
 }
 
 fs.mkdirSync(out+'categories',{recursive:true})
-for(const topic of topics)save(topic.path.slice(1)+'.html',topicPage(topic))
+for(const topic of topics)save(topic.path.slice(1)+'.html',topicPage(topic,resources.paths))
 
 
 // Fail the build if a published page loses its metadata or becomes orphaned.

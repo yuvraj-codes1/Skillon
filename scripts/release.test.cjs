@@ -14,3 +14,29 @@ test('guide routes are unique and resolve to catalog keys',()=>{
  for(const key of Object.keys(paths))assert(keys.has(key))
  assert.equal(pages.length,101)
 })
+
+test('answer-focused SEO guides have relevant, crawlable links and preserve canonical pages',()=>{
+ const editorial=require('../lib/topic-editorial.cjs')
+ const {topicPage,topics,head,base}=require('../lib/site.cjs')
+ const guides=require('../lib/guides.cjs')
+ const answers=require('../lib/answers.cjs')
+ const search=guides.find(([slug])=>slug==='search-github-repositories-and-skills')
+ assert(search&&search[3].includes('Search catalog')&&search[3].includes('Most GitHub stars'))
+ assert(answers.intro.includes('/search-github-repositories-and-skills'))
+ const faq=answers.pages.find(([slug])=>slug==='answers')
+ assert(faq[3].includes('Studio uses task relevance instead of star count alone'))
+ for(const [name,copy] of Object.entries(editorial)){
+  const topic=topics.find(t=>t.name===name)
+  assert(topic, name)
+  assert(topics.some(t=>t.name===copy.related))
+  const html=topicPage(topic,paths)
+  assert(html.includes('How to find the right'))
+  assert(html.includes(copy.query))
+  assert(html.includes('rel="canonical" href="'+base+topic.path+'"'))
+  assert(html.includes('href="/?topic='+topic.id+'"'))
+ }
+ const home=JSON.parse(head('/','Skillon','Discover GitHub tools').match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1])['@graph']
+ assert(home.some(x=>x['@type']==='WebSite'&&x.url===base+'/'&&x.description.includes('GitHub repository')))
+ assert(home.some(x=>x['@id']===base+'/#page'&&x.isPartOf['@id']===base+'/#website'))
+ assert(!home.some(x=>x.aggregateRating))
+})

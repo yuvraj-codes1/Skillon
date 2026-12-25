@@ -139,7 +139,7 @@ function discovery({catalog,library,extra,snapshots,safeRepo,digest,category,sav
   const ranges=cursor?.ranges?.map(r=>[...r])||[[Date.UTC(2007,0,1),Date.now()]]
   const [start,end]=ranges[0],iso=t=>new Date(t).toISOString().slice(0,19)+'Z'
   const query=q+' fork:false archived:false'+(cursor?.split?' created:'+iso(start)+'..'+iso(end):'')
-  const result=direct?{items:[await github('repos/'+q,signal)],total_count:1}:await github('search/repositories?per_page=50&page='+page+'&q='+encodeURIComponent(query),signal)
+  const result=direct?{items:[await github('repos/'+q,signal)],total_count:1}:await github('search/repositories?per_page=50&sort=stars&order=desc&page='+page+'&q='+encodeURIComponent(query),signal)
   let split=!!cursor?.split,nextPage=page+1
   if(page*50>=Math.min(1000,result.total_count)||!result.items.length){
    ranges.shift();nextPage=1

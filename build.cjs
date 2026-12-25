@@ -48,7 +48,7 @@ const catalogURL='/catalog.json?v='+require('node:crypto').createHash('sha256').
 save('catalog.json',catalogBytes)
 save('hosted.js',fs.readFileSync('public/hosted.js','utf8').replace("fetch('/catalog.json'","fetch('"+catalogURL+"'"))
 const html=fs.readFileSync('public/index.html','utf8')
- .replace(/let data=\[.*?\],mode=false/,()=> 'let data='+JSON.stringify(catalog.rows.slice(0,48)).replaceAll('<','\\u003c')+',mode=false')
+ .replace(/let data=\[.*?\],mode=false/,()=> 'let data='+JSON.stringify(catalog.rows.slice().sort((a,b)=>(b.stars||0)-(a.stars||0)).slice(0,48)).replaceAll('<','\\u003c')+',mode=false')
  .replace('<meta charset="utf-8">','<meta charset="utf-8"><link rel="preload" href="'+catalogURL+'" as="fetch" crossorigin>')
  .replace(/<title>[^<]+<\/title>/,()=>head('/','GitHub Repository & AI Agent Skill Finder | Skillon','Find GitHub repositories and agent skills for Claude Code, Codex and Gemini CLI. Search by task, inspect project files and compare tools in Skillon Studio.'))
  .replace('<svg id="land"','<svg aria-hidden="true" id="land"')

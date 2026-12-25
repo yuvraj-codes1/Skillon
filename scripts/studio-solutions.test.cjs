@@ -56,3 +56,22 @@ test('format-sensitive fallback avoids file actions for the wrong media',()=>{
  const found=solve('I want to compress PNG files',rows)
  assert.deepEqual(Array.from(found.need,n=>n.items[0].key),['ex/png'])
 })
+
+test('detailed lossless PNG optimization keeps format and losslessness as requirements',()=>{
+ const rows=[
+  {key:'oxipng/oxipng',name:'oxipng',repo:'oxipng/oxipng',desc:'Multithreaded PNG optimizer written in Rust',topics:['image-compression','png-optimization','png'],t:2,stars:4402},
+  {key:'ex/lossy',name:'png compressor',repo:'ex/lossy',desc:'Lossy PNG image compressor',t:2,stars:100000},
+  {key:'ex/jpeg',name:'jpeg optimizer',repo:'ex/jpeg',desc:'Lossless JPEG image compressor',t:2,stars:100000},
+  {key:'ex/game-card',name:'game card texture tool',repo:'ex/game-card',desc:'Compress video game character textures with lossless options',topics:['png','texture-compression'],t:2,stars:100000},
+  {key:'ex/verified',name:'png optimizer',repo:'ex/verified',desc:'Lossless PNG compression optimizer',t:2,stars:20}
+ ]
+ const brief='I need a free lossless optimizer to reduce PNG image file size without changing image format or dimensions.'
+ const intent=ctx.practicalIntent(brief)
+ assert.deepEqual(Array.from(intent.terms),['lossless','compress','png'])
+ const result=solve(brief,rows).need.flatMap(n=>n.items.map(d=>d.key))
+ assert(result.includes('oxipng/oxipng'))
+ assert(result.includes('ex/verified'))
+ assert(!result.includes('ex/lossy')&&!result.includes('ex/jpeg')&&!result.includes('ex/game-card'))
+ assert(!(solve(brief+' without oxipng',rows).need.some(n=>n.items[0].key==='oxipng/oxipng')))
+ assert.equal(solve('I need to compress WebP files',rows).need.length,0)
+})

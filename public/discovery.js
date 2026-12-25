@@ -2,6 +2,8 @@
 // Shared by the scheduled crawler and the directory.
 const Discovery=(()=>{
  const day=86400000
+ // In Unicode mode this matches only isolated surrogate code units, not valid emoji.
+ const cleanDescription=s=>s.replace(/[\uD800-\uDFFF]/gu,'')
  const repo=s=>s.toLowerCase().replace(/\.git$/,'')
  const slug=s=>s.normalize('NFKC').toLowerCase().replace(/[-_\s]+/g,'-')
  const aliases=d=>d.t===2?['r:'+repo(d.repo),...(d.githubId?['id:'+d.githubId]:[])]:['s:'+slug(d.slug||d.name),'p:'+repo(d.repo)+'/'+(d.prefix||'').toLowerCase(),...(d.blob?['b:'+d.blob]:[])]
@@ -24,7 +26,7 @@ const Discovery=(()=>{
  }
  function candidate(r,now=Date.now()){
   if(!/^[\w-]+\/[\w.-]+$/.test(r.full_name)||!Number.isSafeInteger(r.id)||r.archived||r.disabled||r.private||r.fork||r.mirror_url||!(r.size>0)||!(r.stargazers_count>=1)||!(r.description?.trim().length>=20)||!(Date.parse(r.pushed_at)>now-day*900))return
-  const d={t:2,key:r.full_name,githubId:r.id,repo:r.full_name,name:r.name.replace(/[-_]/g,' '),icon:'↗',desc:r.description.slice(0,240),topics:r.topics||[],stars:r.stargazers_count,pushedAt:r.pushed_at,checkedAt:now,forks:r.forks_count||0,license:r.license?.spdx_id==='NOASSERTION'?null:r.license?.spdx_id||null,c:6}
+  const d={t:2,key:r.full_name,githubId:r.id,repo:r.full_name,name:r.name.replace(/[-_]/g,' '),icon:'↗',desc:cleanDescription(r.description.slice(0,240)),topics:r.topics||[],stars:r.stargazers_count,pushedAt:r.pushed_at,checkedAt:now,forks:r.forks_count||0,license:r.license?.spdx_id==='NOASSERTION'?null:r.license?.spdx_id||null,c:6}
   if(d.stars>=50||quality(d,now)>=45)return d
  }
  function growth(history,today){
@@ -37,6 +39,6 @@ const Discovery=(()=>{
   }
   return out
  }
- return {day,aliases,index,quality,candidate,growth}
+ return {day,aliases,index,quality,candidate,growth,cleanDescription}
 })()
 if(typeof module!=='undefined')module.exports=Discovery

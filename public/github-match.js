@@ -94,6 +94,7 @@ const GitHubMatch=(()=>{
    if(problem.control&&(!/keyboard/i.test(text)||!/mouse/i.test(text)||problem.apple&&!/ios|iphone/i.test(text)||problem.android&&!/android/i.test(text)))return
    if(required&&!evidence.has(required)||[...problem.excluded].some(w=>evidence.has(w)))return
    if(direct.length<Math.min(2,specific.length)&&!(required&&hits.includes(required)))return
+   if(!problem.reference&&specific.length<=4&&specific.some(w=>!direct.includes(w)&&!/^(file|document|format|size|multiple)$/.test(w)))return
    if(!hits.length&&direct.length<2&&!required)return
    if(specific.some(w=>/^(duplicate|background|lossless|password|noise|pdf|png|svg|mp4|csv|xlsx|android|ios|windows|linux)$/.test(w)&&!direct.includes(w)))return
    best.push({skill:{...skill,desc:description,summary:description},score:score+direct.length*4+Number(skill.slug===focus.replaceAll(' ','-'))*5})

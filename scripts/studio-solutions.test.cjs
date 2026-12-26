@@ -113,3 +113,7 @@ test('a skill cannot borrow its sibling’s task from the collection description
  const rows=[row('auditing-paper-trades',desc,1),row('translate-subtitles',desc,1)]
  assert.deepEqual(Array.from(multi('Translate subtitles offline',rows)),['translate-subtitles'])
 })
+test('short requests keep distinguishing context even when the action and object match',()=>{
+ const rows=[row('wall','Remove wallpaper on Linux desktops')]
+ assert.equal(solve('I need a tool to remove wallpaper from a submarine',rows).need.length,0)
+})

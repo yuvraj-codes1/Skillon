@@ -293,6 +293,8 @@ function solutionPlan(problem,rows,kind){
   if(formats.some(w=>!evidence.has(w)&&!name.includes(w)))continue
   if(!named&&topic.length>1&&hit.length<2)continue
   if(problem.reference&&topic.some(w=>/^(unity|godot|unreal|flutter|angular|django|vue|nextjs|rails|laravel|swift|kotlin|rust|spring|fastapi)$/.test(w)&&!evidence.has(w)))continue
+  // A short task often has just one word distinguishing two different uses.
+  if(!named&&actions.length&&topic.length<=4&&topic.some(w=>!hit.includes(w)&&!/^(file|document|format|size|automatically|quickly|free|multiple)$/.test(w)))continue
   if(!named&&actions.some(w=>!hit.includes(w)))continue
   if(!named&&topic.some(w=>/^(duplicate|password|background|noise|lossless|subtitles?|screen|audio|video|photo|invoice|receipt)$/.test(w)&&!hit.includes(w)))continue
   if(!named&&topic.includes('ocr')&&!hit.includes('ocr'))continue

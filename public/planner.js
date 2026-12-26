@@ -305,6 +305,9 @@ function solutionPlan(problem,rows,kind){
   const named=!problem.reference&&topic.length===1&&topic.includes(d.name.toLowerCase())
   if(formats.some(w=>!evidence.has(w)&&!name.includes(w)))continue
   if(!named&&topic.length>1&&hit.length<2)continue
+  if(problem.reference&&topic.includes('inference')&&!hit.includes('inference'))continue
+  if(problem.reference&&topic.includes('classification')&&!hit.includes('classification'))continue
+  if(problem.reference&&topic.includes('camera')&&!hit.some(w=>/^(camera|vision|photo|detect|recognition)$/.test(w)))continue
   if(problem.reference&&topic.some(w=>/^(unity|godot|unreal|flutter|angular|django|vue|nextjs|rails|laravel|swift|kotlin|rust|spring|fastapi)$/.test(w)&&!evidence.has(w)))continue
   // A short task often has just one word distinguishing two different uses.
   if(!named&&actions.length&&topic.length<=4&&topic.some(w=>!hit.includes(w)&&!/^(file|document|format|size|script|automatically|quickly|free|multiple)$/.test(w)))continue

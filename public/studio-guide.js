@@ -19,7 +19,7 @@ const StudioGuide=(()=>{
    notes.push('Check the paid plan requirement before choosing this option.')
   if(/\b(?:requires? (?:an? )?(?:nvidia gpu|cuda)|cuda required|gpu required)\b/i.test(text))
    notes.push('Check GPU requirements'+(/cpu.only|no gpu|without (?:a )?gpu/i.test(idea)?' against your CPU-only setup.':'.'))
-  const runtime=text.match(/\b(?:node(?:\.js)?|python|java|rust|go)\s*(?:>=|≥|requires?|version|v)\s*\d{1,2}(?:\.\d+){0,2}\+?/i)
+  const runtime=text.match(/\b(?:node(?:\.js)?|python|java|rust|go|ruby)\s*(?:>=|≥|requires?|version|v)\s*\d{1,2}(?:\.\d+){0,2}\+?/i)
   if(runtime)notes.push('Check the runtime version ('+runtime[0]+').')
   const platform=text.match(/\b(windows|android|macos|linux|ios)[ -]only\b/i)?.[1]
   if(platform){
@@ -52,6 +52,7 @@ const StudioGuide=(()=>{
  }
  function refine(plan,idea,community,mine,stack){
   if(!plan.need.length)return plan
+  const learned=typeof StudioReason==='undefined'?()=>0:StudioReason.affinity(typeof data==='undefined'?[]:data)
   const byStep=new Map()
   // Learn topic preferences from existing explicit feedback in this browser.
   // Weak signals can break ties within a task, never qualify an unrelated item.
@@ -70,7 +71,7 @@ const StudioGuide=(()=>{
    if(!stage.match)continue
    const key=d.t+' '+stage.match.group
    if(!byStep.has(key))byStep.set(key,[])
-   byStep.get(key).push({stage,index:plan.need.indexOf(stage),rank:stage.match.score+affinity+preferences(d,community,mine,stack)-constraints.filter(t=>/conflict|paid plan|CPU-only/.test(t)).length*6})
+   byStep.get(key).push({stage,index:plan.need.indexOf(stage),rank:stage.match.score+affinity+learned(d)+sourceScore(d,idea,stage.match.group)+preferences(d,community,mine,stack)-constraints.filter(t=>/conflict|paid plan|CPU-only/.test(t)).length*6})
   }
   for(const group of byStep.values()){
    const slots=group.map(({index,stage})=>({index,optional:stage.optional,order:stage.order}))
@@ -78,6 +79,7 @@ const StudioGuide=(()=>{
    slots.forEach(({index,optional,order},i)=>{plan.need[index]=Object.assign(group[i].stage,{optional,order})})
   }
   roadmap(plan,idea)
+  if(typeof StudioReason!=='undefined')StudioReason.roadmap(plan,idea)
   return plan
  }
  function paths(d){
@@ -88,7 +90,7 @@ const StudioGuide=(()=>{
   return d.t===1?[base+prefix.split('/').map(encodeURIComponent).join('/')+'SKILL.md']:[base+'README.md']
  }
  async function sample(url,signal){
-  if(cache.has(url))return cache.get(url)
+  if(cache.has(url)&&Date.now()-cache.get(url).at<1800000)return cache.get(url).text
   const response=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'})
   if(!response.ok||!response.body)return ''
   const reader=response.body.getReader(),decoder=new TextDecoder()
@@ -101,48 +103,103 @@ const StudioGuide=(()=>{
    }
   }finally{reader.cancel().catch(()=>{})}
   if(cache.size>=32)cache.delete(cache.keys().next().value)
-  cache.set(url,text)
+  cache.set(url,{text,at:Date.now()})
   return text
+ }
+ const reports=new Map()
+ function identity(d){return d.key+'@'+(d.blob||d.pushedAt||d.rev||'HEAD')}
+ function inspectDependency(file,text){
+  if(!text)return ''
+  if(file==='package.json'){
+   try{
+    const m=JSON.parse(text),node=m.engines?.node
+    const packages=Object.keys({...m.dependencies,...m.peerDependencies}).filter(x=>/^[\w@./-]+$/.test(x)).slice(0,60)
+    return ['Node.js',typeof node==='string'&&/^[v0-9.*x <>=|~^-]{1,42}$/.test(node)?node:'',...packages].join(' ')
+   }catch{return ''}
+  }
+  const rules={
+   'pyproject.toml':/requires-python\s*=\s*["']([^"']+)/i,
+   'requirements.txt':/^([a-z][\w-]*)/gim,
+   'Cargo.toml':/rust-version\s*=\s*["']([\d.]+)/i,
+   'go.mod':/^go\s+([\d.]+)/m,
+   'pom.xml':/<(?:java.version|maven.compiler.release)>([\d.]+)/i,
+   'Gemfile':/ruby\s+["']([\d.]+)/i
+  }
+  const re=rules[file]
+  if(!re)return ''
+  if(re.global)return (text.match(re)||[]).slice(0,60).join(' ')
+  const version=text.match(re)?.[1]?.replace(/\s/g,'')
+  const runtime={'pyproject.toml':'Python','Cargo.toml':'Rust','go.mod':'Go','pom.xml':'Java','Gemfile':'Ruby'}[file]
+  if(!version||!/^[\d.,~^<>=!*]{1,36}$/.test(version))return ''
+  return runtime+' '+(file==='pyproject.toml'?version:'>='+version)
+ }
+ function links(text,d){
+  const result=new Set()
+  for(const [,path] of text.matchAll(/\]\((?:\.\/)?((?:docs?\/|references\/)?[\w.-]+\.md)(?:#[\w-]*)?\)/ig)){
+   if(!path.includes('..')&&!/^(?:README|SKILL|LICENSE|CONTRIBUTING|CODE_OF_CONDUCT|CHANGELOG)\.md$/i.test(path))result.add(path)
+  }
+  if(d.t===2)for(const [pattern,file] of [
+   [/\bpackage\.json|npm (?:ci|install)|node\.js/i,'package.json'],
+   [/pyproject\.toml|pip install|poetry install|\buv sync\b/i,'pyproject.toml'],
+   [/requirements\.txt/i,'requirements.txt'],[/cargo (?:build|install)|Cargo.toml/i,'Cargo.toml'],
+   [/\bgo (?:get|install|mod)\b/i,'go.mod'],[/mvn |pom\.xml/i,'pom.xml'],[/bundle install|Gemfile/i,'Gemfile']
+  ])if(pattern.test(text))result.add(file)
+  return [...result].sort((a,b)=>Number(a.endsWith('.md'))-Number(b.endsWith('.md'))).slice(0,3)
+ }
+ function sourceScore(d,idea,group){
+  const report=reports.get(identity(d))
+  if(!report||Date.now()-report.at>1800000)return 0
+  const warnings=compatibility(report.text,idea)
+  const hits=taskTokens(group).filter(w=>report.words.has(w))
+  return Math.min(2,hits.length*.6)-warnings.filter(s=>/conflict|paid plan|CPU-only/.test(s)).length*7
  }
  async function verify(plan,idea,signal,update){
   const seen=new Set(),jobs=[]
-  for(const stage of plan.need){
-   for(const d of stage.items){
-    const url=paths(d)[0]
-    if(!url||seen.has(url))continue
-    seen.add(url)
-    jobs.push({stage,d,url})
-    if(jobs.length>=5)break
-   }
-   if(jobs.length>=5)break
+  for(const stage of plan.need)for(const d of stage.items){
+   const url=paths(d)[0]
+   if(!url||seen.has(url)||jobs.length===10)continue
+   seen.add(url)
+   jobs.push({stage,d,url})
   }
-  const deadline=AbortSignal.any([signal,AbortSignal.timeout(5500)])
+  const deadline=AbortSignal.any([signal,AbortSignal.timeout(8500)])
   const words=taskTokens(studioIntent(idea).text)
+  let budget=12
   async function next(){
    while(jobs.length&&!deadline.aborted){
     const {stage,d,url}=jobs.shift()
     try{
      const text=await sample(url,deadline)
      if(!text||deadline.aborted)continue
-     const tokens=new Set(taskTokens(text))
-     const hits=words.filter(w=>tokens.has(w)).slice(0,5)
-     const notes=compatibility(text,idea)
-     if(d.t===2&&/\b(?:package\.json|npm (?:ci|install)|node\.js)\b/i.test(text)){
-      const manifest=await sample(url.replace(/README\.md$/,'package.json'),deadline).catch(()=>'')
-      try{
-       const node=JSON.parse(manifest).engines?.node
-       if(typeof node==='string'&&/^[v0-9.*x <>=|~^-]{1,42}$/.test(node))notes.push('package.json lists Node.js '+node+'.',...compatibility('Node.js '+node,idea).filter(x=>x.includes('conflict')))
-      }catch{}
+     const sections=[text],checked=[],notes=[]
+     for(const path of links(text,d)){
+      if(budget<=0||deadline.aborted)break
+      budget--
+      const source=await sample(new URL(path,url).href,deadline).catch(()=>'')
+      if(!source)continue
+      const detail=path.endsWith('.md')?source:inspectDependency(path,source)
+      if(!detail)continue
+      checked.push(path)
+      sections.push(detail)
+      if(path==='package.json'){
+       const node=detail.match(/^Node\.js ([v0-9.*x<>=|~^-]+)/)?.[1]
+       if(node)notes.push('package.json lists Node.js '+node+'.')
+      }
      }
      if(deadline.aborted)continue
+     const combined=sections.join('\n'),vocabulary=new Set(taskTokens(combined))
+     const hits=words.filter(w=>vocabulary.has(w)).slice(0,5)
+     if(reports.size>=60)reports.delete(reports.keys().next().value)
+     reports.set(identity(d),{text:combined,words:vocabulary,at:Date.now()})
+     notes.push(...compatibility(combined,idea))
      if(hits.length)notes.unshift('Mentions '+hits.join(', ')+'.')
+     if(checked.length)notes.push('Also checked '+checked.join(', ')+'.')
      if(!notes.length)continue
      stage.evidence=[stage.evidence,d.name+' ('+(d.t===1?'SKILL.md':'README')+') '+notes.join(' ')].filter(Boolean).join(' · ')
      update(stage)
-    }catch{/* Optional source checks must not delay or replace catalog results. */}
+    }catch{/* Documentation is optional. Keep catalog evidence on a missing file. */}
    }
   }
-  await Promise.all([next(),next()])
+  await Promise.all([next(),next(),next()])
  }
- return {compatibility,preferences,paths,refine,verify}
+ return {compatibility,preferences,paths,refine,verify,links,inspectDependency,sourceScore}
 })()

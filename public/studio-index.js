@@ -17,6 +17,38 @@ const StudioIndex=(()=>{
    }
   }
  }
+ // A query-conditioned bigram model. Estimate next-word likelihoods on
+ // matching public descriptions, discounting common terms across the corpus.
+ function predict({anchors,blocked=[]}){
+  const ignore=new Set([...anchors,...blocked])
+  const rows=new Map()
+  for(const word of anchors.slice(0,18)){
+   const list=postings.get(word)||[]
+   const stride=Math.max(1,Math.ceil(list.length/200))
+   for(let i=0;i<list.length;i+=stride)rows.set(list[i],(rows.get(list[i])||0)+1)
+  }
+  const counts=new Map(),pairs=new Map(),contexts=new Map()
+  for(const [d,weight] of [...rows].sort((a,b)=>b[1]-a[1]).slice(0,180)){
+   const words=taskTokens([d.name,d.summary||d.desc].join(' ').slice(0,450))
+   for(let i=1;i<words.length;i++){
+    const a=words[i-1],b=words[i]
+    if(!/^[a-z]{3,26}$/.test(b)||ignore.has(b)||/^(based|simple|system|platform|work|manage|create|modern|support|popular|library|using|more|application|project|web|tool|tools|code|developer|solution|designed|powerful|service|other|allow|including|automatically)$/.test(b))continue
+    const key=a+' '+b
+    pairs.set(key,(pairs.get(key)||0)+weight)
+    contexts.set(a,(contexts.get(a)||0)+weight)
+    counts.set(b,(counts.get(b)||0)+1)
+   }
+  }
+  const scored=[]
+  for(const [pair,n] of pairs){
+   const [a,b]=pair.split(' ')
+   if(!anchors.includes(a)||n<2||counts.get(b)<2)continue
+   const likelihood=(n+.5)/(contexts.get(a)+.5*counts.size)
+   const specificity=1/Math.log(3+(postings.get(b)?.length||0))
+   scored.push({a,b,score:likelihood*specificity})
+  }
+  return scored.sort((a,b)=>b.score-a.score).slice(0,8)
+ }
  function candidates(groups){
   const found=new Set()
   for(const word of new Set(groups.flat()))for(const row of postings.get(word)||[])found.add(row)
@@ -96,5 +128,5 @@ const StudioIndex=(()=>{
    }
   }))
  }
- return {seed,candidates,search,queries,shortlist,bucket}
+ return {predict,seed,candidates,search,queries,shortlist,bucket}
 })()

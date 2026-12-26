@@ -55,6 +55,7 @@ async function installToPC(d,agent){
  const {repo,key,rev,prefix,slug,t}=d
  const result=await bridge({op:'install',agent,item:{repo,key,rev,prefix,slug,t}})
  ;(folders[agent]??=[]).push(slug)
+ if(typeof StudioReason!=='undefined')StudioReason.learn(key,1,true)
  return result
 }
 async function cloud(url,options){

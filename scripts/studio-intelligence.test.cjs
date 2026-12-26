@@ -2,7 +2,7 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs')
 const source=name=>fs.readFileSync(require.resolve('../public/'+name+'.js'),'utf8')
 const app=source('studio')
-const ctx=vm.createContext({resourceId:d=>d.key,AbortSignal,Response,TextDecoder})
+const ctx=vm.createContext({resourceId:d=>d.key,AbortSignal,Response,TextDecoder,URL})
 vm.runInContext(app.slice(app.indexOf('const stop=new Set('),app.indexOf('let indexed,docs'))+source('planner')+source('studio-guide')+'\nthis.guide=StudioGuide',ctx)
 test('informal phrasing, spelling, negative requirements and tool names',()=>{
  const q=ctx.normalizeBrief('I wanna trasncribe audio on Windwos using SynthBox without cloud')

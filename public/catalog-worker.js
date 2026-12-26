@@ -378,6 +378,6 @@ async function duplicateSkills({rows,count}){
 }
 
 onmessage=async({data:{id,op,args}})=>{
- try{postMessage({id,result:await ({preload:async()=>{await loadVectors();return true},vectors:idea=>semantic(idea),directory,studio,solve,duplicateSkills,seed,begin,append,download})[op](args)})}
+ try{postMessage({id,result:await ({predict:args=>StudioIndex.predict(args),preload:async()=>{await loadVectors();return true},vectors:idea=>semantic(idea),directory,studio,solve,duplicateSkills,seed,begin,append,download})[op](args)})}
  catch{postMessage({id,error:true})}
 }

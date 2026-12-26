@@ -443,10 +443,17 @@ function showEarly(plan,current,start){
  }
 }
 function checkSources(plan,idea,ctrl){
- if(!autoGithub||ctrl.signal.aborted||plan!==projectPlan||view!==0)return
+ if(ctrl.signal.aborted||plan!==projectPlan||view!==0)return
  sourceController?.abort()
  sourceController=new AbortController()
- StudioGuide.verify(plan,idea,AbortSignal.any([ctrl.signal,sourceController.signal]),stage=>{
+ const signal=AbortSignal.any([ctrl.signal,sourceController.signal])
+ if(assist)StudioReason.compose(plan,idea,signal,stage=>{
+  if(plan!==projectPlan||view!==0||signal.aborted)return
+  const el=$('results')?.querySelector('[data-evidence="'+plan.need.indexOf(stage)+'"]')?.parentElement.querySelector('.first')
+  if(el?.lastChild?.nodeType===3)el.lastChild.textContent=' '+stage.how
+ }).catch(()=>{})
+ if(!autoGithub)return
+ StudioGuide.verify(plan,idea,signal,stage=>{
   if(plan!==projectPlan||view!==0||!autoGithub||ctrl.signal.aborted)return
   const el=$('results')?.querySelector('[data-evidence="'+plan.need.indexOf(stage)+'"]')
   if(el){el.textContent=stage.evidence;el.hidden=false}
@@ -460,6 +467,8 @@ async function analyzeIdea(){
  setAI({phase:'thinking',title:'Checking project requirements…',hint:'Matching the different parts of your idea against the local catalog.'})
  try{
  const problem=!inspection&&practicalIntent(idea)
+ const localAI=StudioReason.interpretBrief(idea,ctrl.signal)
+ const associations=CatalogJobs.predict(idea).catch(()=>[])
  CatalogJobs.warm()
  await yieldCatalog()
  if(!current())return
@@ -472,16 +481,53 @@ async function analyzeIdea(){
   if(!current())return
   showEarly(preview,current,start)
  }
- const result=await model
+ // Keep cold vector downloads warming in the background on slow connections.
+ const result=await StudioReason.bounded(model,1200,{matches:[]})
  if(!current())return
  activeSemantic=result
- const plan=await CatalogJobs.plan(idea,result,filter,inspection,ctrl.signal)
+ const baseline=StudioReason.validate(idea,null)
+ const analysis=await StudioReason.bounded(localAI,80,baseline)
+ const predictions=await StudioReason.bounded(associations,80,[])
  if(!current())return
+ analysis.related=predictions.map(x=>x.b)
+ const plan=await CatalogJobs.plan(idea,result,filter,inspection,ctrl.signal,null,false,analysis)
+ if(!current())return
+ if(!plan.need.some(n=>n.items.length)&&goal!==confirmedGoal&&analysis.question){
+  lastGoal='';analysisState=null
+  clarify([[analysis.question,'Add the missing detail or continue with assumptions']])
+  return
+ }
  projectPlan=StudioGuide.refine(plan,idea,account.ratings,state,stack);found=makeRows(plan)
  analysisState={phase:'done',title:'Your project plan',duration:performance.now()-start}
  paint()
  await fillGaps(ctrl)
  if(!current())return
+ // A slow on-device model can add grounded steps without delaying the first results.
+ if(analysis===baseline&&current()){
+  const late=await StudioReason.bounded(localAI,6400,null)
+  if(!current())return
+  if(late?.groups.length>baseline.groups.length){
+   const more=await CatalogJobs.plan(idea,result,filter,inspection,ctrl.signal,null,false,{...late,related:analysis.related})
+   if(!current())return
+   const seen=new Set(found.map(x=>resourceId(x.d)))
+   const added=[]
+   for(const stage of more.need){
+    if(!stage.match)continue
+    const items=stage.items.filter(d=>!seen.has(resourceId(d)))
+    if(!items.length)continue
+    items.forEach(d=>seen.add(resourceId(d)))
+    added.push({...stage,items,optional:found.length>0||added.length>0})
+   }
+   if(added.length){
+    plan.need.push(...added)
+    found=makeRows(plan)
+    paint()
+   }
+  }
+  if(!found.length&&late?.question&&goal!==confirmedGoal){
+   lastGoal='';analysisState=null;clarify([[late.question,'Add a detail or continue with assumptions']]);return
+  }
+ }
  checkSources(plan,idea,ctrl)
  if(!plan.solution&&!found.length&&filter==='both'&&goal!==confirmedGoal&&!plan.need.length){
  lastGoal=''
@@ -540,7 +586,9 @@ action('deeper',async()=>{
  el.innerHTML='Looking for unaddressed tasks… '+btn('Stop','cancelCheck','link')
  try{
  const idea=original.trim()
- const r=await aiRequest('ideaPlan',{idea},ctrl.signal)
+ const [r,derived]=await Promise.all([aiRequest('ideaPlan',{idea},ctrl.signal),StudioReason.interpretBrief(idea,ctrl.signal)])
+ const uncovered=derived.groups.filter(words=>!projectPlan.need.some(n=>words.every(w=>taskTokens(n.label+' '+n.why).includes(w))))
+ r.queries=[...new Set([...uncovered.map(g=>g.join(' ')),...r.queries])].slice(0,5)
  if(!el.isConnected||round!==id)return
  const next=[],seen=new Set(found.map(x=>resourceId(x.d)))
  const exclusions=projectPlan.excluded.map(x=>'without '+x).join(', ')
@@ -711,10 +759,25 @@ action('plan',()=>{
  original=normalizeBrief(goal==='Project recommendations'?'':goal)+' '+projectWords.join(' ')
  stopAI();analysisState=null;resetPlan()
  found=[]
- const questions=inspection&&projectWords.some(t=>/HTML website|FastAPI|API endpoints|Game|Dashboard|Booking|Shopping cart|React|Django|Flask|Website|Excel|Login/.test(t))?[]:projectQuestions(original)
+ let questions=inspection&&projectWords.some(t=>/HTML website|FastAPI|API endpoints|Game|Dashboard|Booking|Shopping cart|React|Django|Flask|Website|Excel|Login/.test(t))?[]:projectQuestions(original)
+ if(assist&&!inspection)questions=StudioReason.question(original,questions)
  if(questions.length&&goal!==confirmedGoal){
  lastGoal=''
  clarify(questions)
+ if(assist&&!inspection&&!practicalIntent(original)?.control){
+  const id=round,ctrl=analysisCtrl=new AbortController()
+  const untouched=()=>id===round&&!ctrl.signal.aborted&&$('results')?.querySelector('.answer')&&![...$('results').querySelectorAll('.answer')].some(e=>e.value)
+  CatalogJobs.predict(original).then(matches=>{
+   if(!untouched())return
+   const hints=StudioReason.question(original,questions,matches.map(m=>m.b))
+   if(hints[0])$('results').querySelector('.answer').placeholder=hints[0][1]
+  }).catch(()=>{})
+  StudioReason.interpretBrief(original,ctrl.signal).then(({question})=>{
+   if(!question||!untouched()||taskQuestions(original).length)return
+   const label=$('results').querySelector('.answer').parentElement
+   if(label.firstChild?.nodeType===3)label.firstChild.textContent=question
+  }).catch(()=>{})
+ }
  return
  }
  if(!assist&&!inspection&&practicalIntent(original)){

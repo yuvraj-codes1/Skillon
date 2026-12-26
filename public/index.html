@@ -213,8 +213,8 @@ function updateAccount(obj){
  render()
 }
 async function vote(key,n){
- if(!account.login)return change(key,'rating',n)
- try{updateAccount(await hub('vote','&key='+encodeURIComponent(key)+'&value='+(account.ratings[key]?.mine===n?0:n)))}
+ if(!account.login){change(key,'rating',n);StudioReason.learn(key,state[key].rating);return}
+ try{updateAccount(await hub('vote','&key='+encodeURIComponent(key)+'&value='+(account.ratings[key]?.mine===n?0:n)));StudioReason.learn(key,account.ratings[key]?.mine||0)}
  catch(e){alert(e.message)}
 }
 $('login').onclick=async()=>{
@@ -394,4 +394,4 @@ async function readDoc(file){
  }catch(e){doc.textContent='Unable to load this page. '+e.message}
 }
 
-</script><script src="/studio-guide.js"></script><script src="/planner.js"></script><script src="/studio.js"></script></body></html>
+</script><script src="/studio-reason.js"></script><script src="/studio-guide.js"></script><script src="/planner.js"></script><script src="/studio.js"></script></body></html>

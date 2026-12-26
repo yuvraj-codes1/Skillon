@@ -145,13 +145,20 @@ const CatalogJobs=(()=>{
   await prepare(data.filter(d=>!CatalogPages.remote.has(d)))
   return cached('vectors',idea,idea)
  }
- async function plan(idea,result,kind,inspection,signal,relatedMatches,localOnly=false){
+ async function predict(idea){
+  const {text,excluded}=studioIntent(idea)
+  const args={anchors:taskTokens(text).slice(0,18),blocked:[...excluded]}
+  await prepare(data.filter(d=>!CatalogPages.remote.has(d)))
+  return cached('predict',args,args)
+ }
+ async function plan(idea,result,kind,inspection,signal,relatedMatches,localOnly=false,reason=null){
   const count=localOnly?0:CatalogPages.count(0,0)
   const hints=new Set()
   const local=data.filter(d=>!CatalogPages.remote.has(d))
   const ratings=account.ratings||{}
   const problem=!inspection&&!relatedMatches&&practicalIntent(idea)
   const groups=relatedMatches?[]:taskGroups(idea,problem)
+  if(reason&&!relatedMatches)StudioReason.merge(groups,reason,problem,idea)
   const complete=(rows,semantic)=>{
    const plan=problem?solutionPlan(problem,rows,kind):makePlan(idea,rows,semantic,kind,ratings,inspection)
    if(!relatedMatches)expandPlan(plan,idea,problem,groups,rows,kind)
@@ -178,6 +185,7 @@ const CatalogJobs=(()=>{
     for(const d of local)if(hints.has((d.slug||d.repo).toLowerCase()))picks.add(d)
    }
    const related=new Set([...expanded.keys(),...[...neighbors].filter(([,v])=>v>1.5).map(([w])=>w)])
+   for(const word of reason?.related||[])if(!excluded.has(word))related.add(word)
    await job
    if(signal.aborted)return {need:[]}
    const signature=[count,kind,groups,main,[...related],[...excluded],[...hints],!!relatedMatches]
@@ -204,5 +212,5 @@ const CatalogJobs=(()=>{
   if(data.length)prepare(data.filter(d=>!CatalogPages.remote.has(d))).catch(()=>{})
  }
  const duplicateSkills=(rows,count)=>run('duplicateSkills',{rows,count})
- return {version:()=>localRevision,vectors,directory,download,plan,invalidate,warm,duplicateSkills}
+ return {predict,version:()=>localRevision,vectors,directory,download,plan,invalidate,warm,duplicateSkills}
 })()

@@ -2,21 +2,23 @@
 // Project query terms into the precomputed BGE space using matching catalog examples.
 let vectorTask
 async function buildSpace(){
- const [pairs,buf]=await Promise.all([fetch('/vectors.json').then(r=>r.json()),fetch('/vectors.bin').then(r=>r.arrayBuffer())])
- const vec=new Int8Array(buf),lookup=new Map(pairs),index=new Map(),seen=new Set()
+ const [pairs,buf]=await Promise.all([fetch('/vectors.json',{signal:AbortSignal.timeout(6500)}).then(r=>r.json()),fetch('/vectors.bin',{signal:AbortSignal.timeout(6500)}).then(r=>r.arrayBuffer())])
+ const vec=new Int8Array(buf),lookup=new Map(pairs),index=new Map(),seen=new Set(),examples=[]
  for(const d of data){
  const id=lookup.get(d.key)
  if(id==null||seen.has(id))continue
  seen.add(id)
+ examples.push(d)
  for(const word of tokens([d.name,...(d.topics||[])].join(' '))){
  if(!index.has(word))index.set(word,[])
  index.get(word).push(id)
  }
  }
- return {vec,index,lookup}
+ return {vec,index,lookup,examples}
 }
 async function semantic(idea){
- const {vec,index,lookup}=await(vectorTask??=buildSpace())
+ if(typeof window!=='undefined'&&!desktopModels&&typeof CatalogJobs!=='undefined'&&CatalogJobs.vectors)return CatalogJobs.vectors(idea)
+ const {vec,index,lookup,examples}=await(vectorTask??=buildSpace().catch(e=>{vectorTask=null;throw e}))
  const matches=[]
  const input=interpret(idea)
  const parts=[idea,...new Set(idea.split(/[,;\n]|\s+(?:and|then|plus)\s+/i).filter(x=>x.length>5&&x!==idea).slice(0,5))]
@@ -35,7 +37,7 @@ async function semantic(idea){
  if(native?.vectors[i])q.set(native.vectors[i])
  const norm=Math.hypot(...q)
  const scores=[[],[],[]]
- if(norm)for(const d of data){
+ if(norm)for(const d of examples){
  const id=lookup.get(d.key)
  if(id==null)continue
  let dot=0

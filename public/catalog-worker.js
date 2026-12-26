@@ -260,7 +260,39 @@ async function solve({terms,count,kind}){
  return pool.sort((a,b)=>b.score-a.score||a.d.key.localeCompare(b.d.key)).slice(0,160)
 }
 
+// The archived catalog stores sorted 12-byte fingerprints of every alias.
+let archivedIDs
+async function duplicateSkills({rows,count}){
+ if(!count||!rows.length)return []
+ const m=await index(count)
+ if(!/^[a-f0-9]{64}$/.test(m.ids))throw Error('Missing identities')
+ if(archivedIDs?.sha!==m.ids){
+  const bytes=await (await read(root+'identities.gz?v='+m.ids)).arrayBuffer()
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
+  if(Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')!==m.ids)throw Error('Bad identities')
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+  const ids=new Uint8Array(await new Response(stream).arrayBuffer())
+  if(ids.length%12)throw Error('Incomplete identities')
+  archivedIDs={sha:m.ids,ids}
+ }
+ const {ids}=archivedIDs,duplicates=[]
+ for(const row of rows)for(const alias of Discovery.aliases(row)){
+  const key=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(alias)))
+  let low=0,high=ids.length/12,found=false
+  while(low<high){
+   const mid=(low+high)>>>1
+   let cmp=0
+   for(let i=0;i<12&&!cmp;i++)cmp=key[i]-ids[mid*12+i]
+   if(cmp===0){found=true;break}
+   if(cmp<0)high=mid
+   else low=mid+1
+  }
+  if(found){duplicates.push(row.key);break}
+ }
+ return duplicates
+}
+
 onmessage=async({data:{id,op,args}})=>{
- try{postMessage({id,result:await ({directory,studio,solve,seed,begin,append,download})[op](args)})}
+ try{postMessage({id,result:await ({directory,studio,solve,duplicateSkills,seed,begin,append,download})[op](args)})}
  catch{postMessage({id,error:true})}
 }

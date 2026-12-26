@@ -26,23 +26,7 @@ function queries(state,limit){
  state.queue=queue
  return result
 }
-function skills(r,snap){
- if(!snap||snap.truncated||!(/^[a-f0-9]{40}$/.test(snap.sha))||!Array.isArray(snap.tree))return []
- const files=snap.tree.filter(f=>f.type!=='tree')
- const out=[]
- for(const f of files){
-  if(f.mode!=='100644'||f.type!=='blob'||!/^([\w-]+\/)*SKILL\.md$/.test(f.path)||!(f.size>=100&&f.size<=500000)||!(/^[a-f0-9]{40}$/.test(f.sha)))continue
-  const prefix=f.path.slice(0,-8),slug=prefix.split('/').at(-2)||r.repo.split('/')[1]
-  if(prefix.length>140||!/^[a-z0-9][\w-]{0,99}$/i.test(slug)||/^(nul|aux|prn|con|com\d|lpt\d|example|template|test)$/i.test(slug))continue
-  const group=files.filter(x=>x.path.startsWith(prefix))
-  if(group.length>180||group.some(x=>!['100644','100755'].includes(x.mode))||group.reduce((n,x)=>n+x.size,0)>30000000)continue
-  const key='skill-'+Buffer.from(r.repo.toLowerCase()+'/'+prefix).toString('hex')
-  if(key.length>400)continue
-  out.push({...r,t:1,key,slug,prefix,rev:snap.sha,blob:f.sha,name:slug.replace(/[-_]/g,' '),icon:'✧',documented:true})
-  if(out.length>=500)break
- }
- return out
-}
+const {skills}=require('../public/discovery')
 async function run(dir,api,small=false){
  fs.mkdirSync(dir,{recursive:true})
  const read=(file,fallback)=>fs.existsSync(path.join(dir,file))?JSON.parse(fs.readFileSync(path.join(dir,file))):fallback
@@ -79,7 +63,19 @@ async function run(dir,api,small=false){
   result.items.forEach(observe)
  }
  if(!seen.size)throw Error('No usable search results. Preserving previous snapshot.')
- if(!small)await require('./studio-queue.cjs').processQueue(api,observe)
+ const addedSkills=[],queuedTrees=new Map()
+ async function review(r,blob){
+  if(!blob)return observe(r)
+  const d=candidate(r,now)
+  if(!d||d.githubId!==r.id)return
+  if(!queuedTrees.has(r.id))queuedTrees.set(r.id,await api('repos/'+d.repo+'/git/trees/HEAD?recursive=1'))
+  const snap=queuedTrees.get(r.id)
+  if(!snap||snap.truncated)return false
+  const skill=skills(d,snap,blob)[0]
+  if(!skill||add(skill)){stats.skipped++;return}
+  rows.push(skill);addedSkills.push(skill)
+ }
+ if(!small)await require('./studio-queue.cjs').processQueue(api,review)
  // Refresh a stable cohort daily so star comparisons use real observations.
  if(!small){
   const cohort=rows
@@ -93,7 +89,6 @@ async function run(dir,api,small=false){
  const bundled=new Set(base.filter(d=>d.t===1).map(d=>d.repo.toLowerCase()))
  const priority=d=>Number(!bundled.has(d.repo.toLowerCase()))*10+Number(/skills/i.test(d.repo))*5+quality(d)/100
  trees.sort((a,b)=>priority(b)-priority(a))
- const addedSkills=[]
  // Probe the README for a sample, keeping requests bounded on the free runner.
  if(!small)for(const d of rows.slice(start,start+24)){
   const file=await get('repos/'+d.repo+'/readme')
@@ -111,6 +106,7 @@ async function run(dir,api,small=false){
   }
  }
  for(const d of addedSkills.slice(0,small?6:50)){
+  if(d.summary)continue
   const blob=await get('repos/'+d.repo+'/git/blobs/'+d.blob)
   if(blob?.encoding!=='base64')continue
   const text=Buffer.from(blob.content,'base64').toString('utf8')

@@ -13,15 +13,20 @@ async function exchange(op,ids){
  if(!response.ok)throw Error('Queue unavailable')
  return response.json()
 }
+function validEntry(entry){
+ if(typeof entry==='number')return Number.isSafeInteger(entry)&&entry>0
+ return typeof entry==='string'&&/^[1-9]\d{0,15}:[0-9a-f]{40}$/.test(entry)&&Number.isSafeInteger(Number(entry.split(':')[0]))
+}
 async function drain(api,observe,request=exchange){
  const {ids}=await request('read')
- if(!Array.isArray(ids)||ids.length>48||!ids.every(id=>Number.isSafeInteger(id)&&id>0))throw Error('Invalid candidates')
- const done=[]
- for(const id of new Set(ids)){
+ if(!Array.isArray(ids)||ids.length>48||!ids.every(validEntry))throw Error('Invalid candidates')
+ const done=[],repos=new Map()
+ for(const entry of new Set(ids)){
+  const [raw,blob]=String(entry).split(':'),id=Number(raw)
   try{
-   const r=await api('repositories/'+id)
-   if(r?.id===id)observe(r)
-   if(r===null||r?.id===id)done.push(id)
+   if(!repos.has(id))repos.set(id,await api('repositories/'+id))
+   const r=repos.get(id)
+   if(r===null||r?.id===id&&await observe(r,blob)!==false)done.push(entry)
   }catch(e){if(e.fatal)break}
  }
  return done

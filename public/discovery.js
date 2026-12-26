@@ -39,6 +39,30 @@ const Discovery=(()=>{
   }
   return out
  }
- return {day,aliases,index,quality,candidate,growth,cleanDescription}
+function skills(r,snap,requested){
+ if(!snap||snap.truncated||!(/^[a-f0-9]{40}$/.test(snap.sha))||!Array.isArray(snap.tree))return []
+ const files=snap.tree.filter(f=>f.type!=='tree')
+ const out=[]
+ for(const f of files){
+  if(requested&&requested!==f.sha)continue
+  if(f.mode!=='100644'||f.type!=='blob'||!/^([\w-]+\/)*SKILL\.md$/.test(f.path)||!(f.size>=100&&f.size<=500000)||!(/^[a-f0-9]{40}$/.test(f.sha)))continue
+  const prefix=f.path.slice(0,-8),slug=prefix.split('/').at(-2)||r.repo.split('/')[1]
+  if(prefix.length>140||!/^[a-z0-9][\w-]{0,99}$/i.test(slug)||/^(nul|aux|prn|con|com\d|lpt\d|example|template|test)$/i.test(slug))continue
+  const group=files.filter(x=>x.path.startsWith(prefix))
+  if(group.length>180||group.some(x=>!['100644','100755'].includes(x.mode))||group.reduce((n,x)=>n+x.size,0)>30000000)continue
+  const key='skill-'+Array.from(new TextEncoder().encode(r.repo.toLowerCase()+'/'+prefix),b=>b.toString(16).padStart(2,'0')).join('')
+  if(key.length>400)continue
+  out.push({...r,t:1,key,slug,prefix,rev:snap.sha,blob:f.sha,name:slug.replace(/[-_]/g,' '),icon:'✧',documented:true})
+  if(out.length>=500)break
+ }
+ return out
+}
+ function skillDescription(text){
+  const head=text.replace(/^\uFEFF/,'').replaceAll('\r\n','\n').match(/^---\s*\n([\s\S]{0,8192}?)\n---(?:\n|$)/)?.[1]
+  const desc=head?.match(/^description:[ \t]*([^\n]+(?:\n[ \t]+[^\n]+)*)/im)?.[1]
+  const summary=desc?.replace(/^[>|][-+]?\s*/,'').replace(/^['"]|['"]$/g,'').replace(/\s+/g,' ').trim()
+  return summary?.length>=12?cleanDescription(summary.slice(0,240)):''
+ }
+ return {skills,skillDescription,cleanDescription,day,aliases,index,quality,candidate,growth}
 })()
 if(typeof module!=='undefined')module.exports=Discovery

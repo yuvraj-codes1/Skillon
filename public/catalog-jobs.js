@@ -184,5 +184,6 @@ const CatalogJobs=(()=>{
  function warm(){
   if(data.length)prepare(data.filter(d=>!CatalogPages.remote.has(d))).catch(()=>{})
  }
- return {directory,download,plan,invalidate,warm}
+ const duplicateSkills=(rows,count)=>run('duplicateSkills',{rows,count})
+ return {directory,download,plan,invalidate,warm,duplicateSkills}
 })()

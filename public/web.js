@@ -113,7 +113,16 @@ function discovery({catalog,library,extra,snapshots,safeRepo,digest,category,sav
  window.saveStudioRepo=async(d,signal)=>{
   signal.throwIfAborted()
   const archived=CatalogTerms.overlap(Archive.latest?.cold?.repoIds,[d])
-  if(archived.has(d.githubId)){
+  if(d.t===1){
+   const count=Archive.latest?.cold?.count||0
+   if(count&&(await CatalogJobs.duplicateSkills([d],count)).length){
+    const old=await CatalogPages.byKey(d.key).catch(()=>null)
+    return {row:old||null,saved:false}
+   }
+   d.checkedArchive=count
+   d.installedAt=[]
+   signal.throwIfAborted()
+  }else if(archived.has(d.githubId)){
    const old=await CatalogPages.byKey(d.key).catch(()=>null)
    return {row:old||CatalogPages.remember(d),saved:false}
   }
@@ -123,9 +132,10 @@ function discovery({catalog,library,extra,snapshots,safeRepo,digest,category,sav
   persist()
   data.push(d)
   let stored=false
-  try{stored=JSON.parse(localStorage.getItem('skillon.public')||'[]').some(x=>x.githubId===d.githubId&&x.t===2)}catch{}
+  try{stored=JSON.parse(localStorage.getItem('skillon.public')||'[]').some(x=>x.key===d.key&&x.t===d.t)}catch{}
   return {row:d,saved:stored,added:true}
  }
+ window.findStudioSkill=args=>GitHubMatch.findSkill({...args,fetchJSON:github})
  window.findStudioRepo=args=>GitHubMatch.find({...args,fetchJSON:github})
 
 
@@ -181,7 +191,17 @@ function discovery({catalog,library,extra,snapshots,safeRepo,digest,category,sav
  const rows=new Map(result.rows.map(d=>[d.key,d]))
  const add=Discovery.index(result.rows)
  const archived=CatalogTerms.overlap(result.applied?.cold?.repoIds,[...additions.values()])
- for(const [k,d] of additions)if(!rows.has(k)&&!(d.t===2&&archived.has(d.githubId))&&!add(d))rows.set(k,d)
+ const count=result.applied?.cold?.count||0
+ const skills=count?[...additions.values()].filter(d=>d.t===1&&d.checkedArchive!==count):[]
+ const duplicates=new Set()
+ if(skills.length){
+  try{
+   for(const k of await CatalogJobs.duplicateSkills(skills,count))duplicates.add(k)
+   for(const d of skills)if(duplicates.has(d.key))additions.delete(d.key);else d.checkedArchive=count
+   persist()
+  }catch{for(const d of skills)duplicates.add(d.key)}
+ }
+ for(const [k,d] of additions)if(!duplicates.has(k)&&!rows.has(k)&&!(d.t===2&&archived.has(d.githubId))&&!add(d))rows.set(k,d)
  return {...result,rows:[...rows.values()]}
  }
  

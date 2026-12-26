@@ -233,104 +233,72 @@ function aiPanel(){
 let autoGithub=local('autoGithub',true),githubStatus=''
 function publicKeywords(){
  if(goal==='Project recommendations')return []
- const safe=goal.replace(/\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]+|\b(?:api[ _-]?key|password|secret|token)\s+(?:is\s+)?\S+/gi,' ').replace(/https?:\/\/\S+|\S+@\S+|\S*[\\/_=]\S*|\b\S*\d{5,}\S*\b|\b(?:password|secret|token|key)\s*[:=]?\s*\S+/gi,' ')
+ const safe=goal.replace(/\b(?:bearer|authorization|credentials?|access[ _-]?token|client[ _-]?secret)\s*[:=]?\s*\S+|\b[\w-]{30,}\b/gi,' ').replace(/\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]+|\b(?:api[ _-]?key|password|secret|token)\s+(?:is\s+)?\S+/gi,' ').replace(/https?:\/\/\S+|\S+@\S+|\S*[\\/_=]\S*|\b\S*\d{5,}\S*\b|\b(?:password|secret|token|key)\s*[:=]?\s*\S+/gi,' ')
  const generic=/^(making|made|good|working|friends|school|personal|software|something|anything|create|design|digital|free|modern|smart|cool|great|awesome|company|business|client|startup|professional|website|project|really|very|want|feature|features|online|develop|using|build|basic|custom|simple|new|like|similar|web|solution|help|tool|tools|looking|best|great|user|manage|management|service|provide|include|people|platform|work|available|specific|please|technology|support|different|based|way|needs|able|well|better|easy|including|etc|useful|productivity|output|input|making|thing|stuff|need|provide|provide|local|open|source)$/
- const words=interpret(safe).main.filter(w=>/^[\p{L}][\p{L}\p{N}]{1,29}$/u.test(w)&&!generic.test(w)&&!projectWords.some(x=>tokens(x).includes(w)))
+ const words=interpret(safe.replace(/\b(?:skills?|agent|agents|github|repo|repository|repositories)\b/gi,' ')).main.filter(w=>/^[\p{L}][\p{L}\p{N}]{1,29}$/u.test(w)&&!generic.test(w)&&!projectWords.some(x=>tokens(x).includes(w)))
  const tools=tokens(safe.match(/\b(?:using|built with|based on|integrate with)\s+([\w.+-]+)/i)?.[1]||'')
  return [...new Set([...tools.filter(w=>words.includes(w)),...words])]
 }
-async function findMissingRepo(ctrl,words,requestId,required){
- const problem=projectPlan?.solution?practicalIntent(original):null
- const spec=problem||{...studioIntent(original),raw:original.toLowerCase(),terms:taskTokens(words.join(' ')),reference:true}
- if(!spec.terms.length||!GitHubMatch.queries(words).length){githubStatus='Add a more specific task or tool name for GitHub search.';return}
- const current=()=>!ctrl.signal.aborted&&round===requestId&&autoGithub
- const skip=new Set(found.map(x=>resourceId(x.d)))
- const match=await window.findStudioRepo({words,required,problem:spec,skip,signal:ctrl.signal})
- if(!current())return
- if(!match){githubStatus='No reliable additional repository found on GitHub.';return}
- const saved=await window.saveStudioRepo(match.items[0],ctrl.signal)
- if(!current())return
- const d=saved.row
- match.items=[d]
- if(saved.added){indexed=null;CatalogJobs.invalidate();repoOptions();render()}
- if(projectPlan){
-  if(problem&&!projectPlan.need.length)projectPlan.assumptions=['Check platform support and installation instructions in the README before using the tool.']
-  match.optional=found.length>0&&!required
-  if(required)projectPlan.need.unshift(match)
-  else projectPlan.need.push(match)
-  found=makeRows(projectPlan)
- }else found.push({d,direct:words,why:match.why})
- githubStatus=saved.added?(saved.saved?'Saved in this browser.':'Available for this session.'):'Found in the existing catalog.'
- paint()
- if(!saved.added)return
- try{
-  const response=await fetch('/api/community?action=suggest',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json','X-Skillon':'community'},body:JSON.stringify({id:d.githubId}),signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(6500)])})
-  if(!response.ok||!(await response.json()).queued)throw Error('Queue unavailable')
-  if(current())githubStatus+=' Submitted for the next catalog check.'
- }catch{if(current())githubStatus+=' Shared catalog submission unavailable.'}
-}
-
 async function fillGaps(ctrl){
  if(!autoGithub||ctrl.signal.aborted)return
  const words=publicKeywords()
  if(!words.length)return
  const covered=new Set(found.flatMap(({d})=>tokens([d.name,d.repo,d.summary||'',d.t===2?d.desc:'',...(d.topics||[])].join(' '))))
  const gaps=words.filter(w=>!covered.has(w))
- const missing=(projectPlan?.solution?[2]:[1,2]).filter(t=>(filter==='both'||+filter===t)&&!found.some(x=>x.d.t===t))
  const required=tokens(goal.match(/\b(?:using|built with|based on|integrate with)\s+([\w.+-]+)/i)?.[1]||'')
  const toolGap=required.find(w=>gaps.includes(w))
- if(projectPlan?.solution&&found.length&&!toolGap)return
  const unmatched=!!toolGap||!found.length||gaps.length===words.length||projectPlan?.need.some(n=>!n.optional&&!n.items.length)
- if(!missing.length&&!unmatched)return
- const kind=projectPlan?.solution&&filter==='both'?'2':unmatched?filter:String(missing[0])
+ const explicitSkill=/\b(?:agent skills?|skill\.md|skills? for|claude skills?|codex skills?)\b/i.test(goal)
+ const kinds=filter==='both'?(projectPlan?.solution&&!explicitSkill&&found.length?[2]:[2,1]):[+filter]
+ const missing=kinds.filter(t=>unmatched||!found.some(x=>x.d.t===t))
+ if(!missing.length)return
  const chosen=toolGap?[toolGap,...words.filter(w=>w!==toolGap)]:projectPlan?.solution||gaps.length<2?words:unmatched?gaps:words
- const q=chosen.slice(0,2).join(' ')
- const requestId=round
- githubStatus='Searching public GitHub for “'+q+'”…'
- paint()
- try{
- if(kind!=='1'&&window.findStudioRepo){
-  await findMissingRepo(ctrl,chosen,requestId,toolGap)
-  if(!ctrl.signal.aborted&&round===requestId)paint()
-  return
+ const problem=projectPlan?.solution?practicalIntent(original):null
+ const spec=problem||{...studioIntent(original),raw:original.toLowerCase(),terms:taskTokens(chosen.join(' ')),reference:true}
+ if(!spec.terms.length||!GitHubMatch.queries(chosen).length)return
+ const current=()=>!ctrl.signal.aborted&&round===requestId&&autoGithub
+ const requestId=round,skip=new Set(found.map(x=>resourceId(x.d)))
+ const messages=new Map()
+ const update=(t,status)=>{
+  if(!current())return
+  messages.set(t,(t===1?'Skill':'Repository')+' · '+status)
+  githubStatus=[...messages.values()].join('  ')
+  paint()
  }
- const avoid=[...interpret(original).excluded]
- const cached=data.filter(d=>d.discoveryQuery===q&&(kind==='both'||d.t===+kind)&&!avoid.some(w=>tokens([d.name,d.repo,d.desc].join(' ')).includes(w)))
- if(CatalogPages.count(0,0)){
-  const older=await CatalogPages.suggestions(q,kind,ctrl.signal).catch(()=>[])
-  if(ctrl.signal.aborted||round!==requestId)return
-  for(const d of older)if(!avoid.some(w=>tokens([d.name,d.repo,d.desc].join(' ')).includes(w)))cached.push(d)
- }
- const complete=kind==='both'?[1,2].every(t=>cached.some(d=>d.t===t)):cached.length>0
- const result=complete?{items:cached,added:[]}:await aiRequest('discoverMatches',{q,kind,avoid},ctrl.signal)
- if(ctrl.signal.aborted||round!==requestId)return
- const seen=new Set(found.map(x=>resourceId(x.d)))
- const matches=[]
- for(const item of result.items){
- if(!get(item.key))data.push({...item,installedAt:[]})
- const d=get(item.key)
- if(seen.has(resourceId(d)))continue
- seen.add(resourceId(d));matches.push(d)
- }
- if(projectPlan?.solution&&matches.length){
- const approved=solutionPlan(practicalIntent(original),matches,kind)
- matches.splice(0,matches.length,...approved.need.flatMap(n=>n.items))
- if(matches.length)projectPlan=approved
- }
- if(matches.length){
- indexed=null;repoOptions();render()
- if(projectPlan){
- if(!projectPlan.solution)projectPlan.need.push({label:'GitHub matches for '+q,items:matches,optional:found.length>0,why:'These public projects match the search terms in their names, descriptions or topics.',how:'Review the instructions and dependencies. Try one example with sample data before using it in your project.'})
- found=makeRows(projectPlan)
- }else for(const d of matches)found.push({d,direct:tokens(q),why:'GitHub match for '+q})
- }
- githubStatus=(complete?'Saved GitHub matches':'GitHub')+' · “'+q+'” · '+(matches.length?matches.length+' matches · '+(complete?0:result.added.length)+' added to Skillon':'No additional matches')+(result.partial?' · Some GitHub results were unavailable.':'')
- }catch(e){
- if(ctrl.signal.aborted||round!==requestId)return
- githubStatus='GitHub search unavailable. Check your connection or try again after GitHub’s rate limit resets.'
- }
- paint()
+ await Promise.all(missing.map(async t=>{
+  update(t,'Searching public GitHub…')
+  try{
+   const options={words:chosen,required:toolGap,problem:spec,skip,signal:ctrl.signal}
+   const match=await (t===1?window.findStudioSkill:window.findStudioRepo)(options)
+   if(!current())return
+   if(!match)return update(t,'No reliable additional match found on GitHub.')
+   const saved=await window.saveStudioRepo(match.items[0],ctrl.signal)
+   if(!current())return
+   const d=saved.row
+   if(!d||skip.has(resourceId(d)))return update(t,'Already in your results.')
+   skip.add(resourceId(d))
+   match.items=[d]
+   if(saved.added){indexed=null;CatalogJobs.invalidate();repoOptions();render()}
+   if(projectPlan){
+    if(problem&&!projectPlan.need.length)projectPlan.assumptions=['Check the documentation and permissions before installing.']
+    match.optional=found.length>0&&!toolGap
+    if(toolGap)projectPlan.need.unshift(match)
+    else projectPlan.need.push(match)
+    found=makeRows(projectPlan)
+   }else found.push({d,direct:chosen,why:match.why})
+   const status=saved.added?(saved.saved?'Saved in this browser.':'Available for this session.'):'Found in the existing catalog.'
+   update(t,status)
+   if(!saved.added)return
+   try{
+    const body=t===1?{id:d.githubId,blob:d.blob}:{id:d.githubId}
+    const response=await fetch('/api/community?action=suggest',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json','X-Skillon':'community'},body:JSON.stringify(body),signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(6500)])})
+    if(!response.ok||!(await response.json()).queued)throw Error('Queue unavailable')
+    update(t,status+' Submitted for the next catalog check.')
+   }catch{update(t,status+' Shared catalog submission unavailable.')}
+  }catch{update(t,'GitHub search unavailable. Check your connection or try again later.')}
+ }))
 }
+
 async function quickDiscovery(){
  const ctrl=new AbortController()
  analysisCtrl=ctrl
@@ -338,7 +306,7 @@ async function quickDiscovery(){
 }
 
 function aiControls(){
- return `<div id="aiControls"><div><label><input type="checkbox" id="assist" ${assist?'checked':''}> Local AI</label><span id="aiHint">${assist?'Free browser matching':'Quick matches only'}</span></div><div><label><input type="checkbox" id="autoGithub" ${autoGithub?"checked":""}> Search public GitHub</label><span>Send keywords to GitHub and suggest matching public repositories for the shared catalog.</span></div></div>`
+ return `<div id="aiControls"><div><label><input type="checkbox" id="assist" ${assist?'checked':''}> Local AI</label><span id="aiHint">${assist?'Free browser matching':'Quick matches only'}</span></div><div><label><input type="checkbox" id="autoGithub" ${autoGithub?"checked":""}> Search public GitHub</label><span>When matches are missing, send selected keywords to GitHub and suggest skills and repositories for the shared catalog. Turn off for local search only.</span></div></div>`
 }
 action('prompt',async key=>{
  const x=found.find(x=>x.d.key===key)

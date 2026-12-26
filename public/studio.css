@@ -187,3 +187,20 @@
 #pairDialog{width:min(540px,94vw);padding:24px;line-height:1.55;overflow-wrap:anywhere}#pairCode{padding:10px;border-radius:8px;border:1px solid #a6bdae;max-width:100%}#connectPC{background:#dbeed1}#pairStatus{color:#9f3e1a}
 
 #refine{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}#refine select{width:auto;max-width:100%;font-size:14px;padding:8px;border:1px solid #abc6b5;border-radius:9px}#correction[hidden]{display:none}.evidence{margin:8px 0;font-size:14px;overflow-wrap:anywhere}.evidence summary{cursor:pointer;font-weight:600}.evidence[open] p{display:block;height:auto;max-height:none;overflow:visible}.toolinfo .minor{overflow-wrap:anywhere}
+
+.rfOpen{width:100%;margin-top:8px;font-size:13px;color:#15513c;background:#f1f8f2;border:1px solid #caddd0;padding:10px}
+dialog.releaseFiles{width:min(610px,94vw);height:auto;max-height:88dvh;box-sizing:border-box;padding:clamp(16px,4vw,28px);overflow-wrap:anywhere;text-align:left;background:white;color:#173b30}
+.releaseFiles .rfHead,.releaseFiles .rfNav,.releaseFiles .rfFile{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.releaseFiles h2{font-size:23px;margin:0;letter-spacing:-.5px}
+.releaseFiles h3{font-size:15px;margin:16px 0 6px}
+.releaseFiles strong{display:block;margin-top:6px}
+.releaseFiles p,.releaseFiles small{font-size:13px;line-height:1.55;color:#516b61}
+.releaseFiles button{font-size:13px;padding:8px 11px}
+.releaseFiles .rfNav{justify-content:flex-start;flex-wrap:wrap;gap:6px;border-bottom:1px solid #d8e4dc;padding:4px 0 14px}
+.releaseFiles button[aria-pressed=true]{background:#124a39;color:white}
+.releaseFiles .rfFile,.releaseFiles .rfFolder{width:100%;box-sizing:border-box;padding:13px 6px;border:0;border-bottom:1px solid #dfeae3;border-radius:0;color:#134937;text-decoration:none;font-size:14px;text-align:left;display:flex}
+.releaseFiles .rfFile:hover,.releaseFiles .rfFolder:hover{background:#f1f8f2}
+.releaseFiles .rfFile span{min-width:0}
+.releaseFiles .rfFile small{display:block;margin-top:3px}
+.releaseFiles .rfFile b{white-space:nowrap;font-size:13px}
+.releaseFiles .rfFolder{font-weight:600;background:white;overflow-wrap:anywhere}

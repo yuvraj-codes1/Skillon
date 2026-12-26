@@ -547,7 +547,7 @@ function stageCard(n,i){
  const label=d.t===1?d.name:d.repo
  const detail=d.summary||(d.t===2?d.desc:'')
  const extra=detail&&detail!==n.why?'<div class="minor source">'+esc(detail)+'</div>':''
- return `<div class="toolrow"><div class="toolinfo"><span class="kind">${d.t===1?'Skill':'Repository'}</span> ${btn(label,'read:'+d.key,'link')}<div class="minor">${esc(d.t===1?d.repo:'Read the README in Skillon')}${d.installed?' · Installed':''}</div>${extra}</div><div class="toolActions">${btn('Download ZIP','download:'+d.key)}${d.t===1?btn('Copy prompt','prompt:'+d.key,'link'):''}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}</div></div>`
+ return `<div class="toolrow"><div class="toolinfo"><span class="kind">${d.t===1?'Skill':'Repository'}</span> ${btn(label,'read:'+d.key,'link')}<div class="minor">${esc(d.t===1?d.repo:'Read the README in Skillon')}${d.installed?' · Installed':''}</div>${extra}</div><div class="toolActions">${btn('Download ZIP','download:'+d.key)}${btn('Apps & files','releases:'+d.key)}${d.t===1?btn('Copy prompt','prompt:'+d.key,'link'):''}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}</div></div>`
  }).join('')
  return `<div class="stage"><div class="num">${String(i+1).padStart(2,'0')}</div><div class="stageBody"><h3>${esc(n.label)}</h3><p>${esc(n.why)}</p><div class="contextLine" data-evidence="${projectPlan?.need.indexOf(n)??-1}" ${n.evidence?"":"hidden"}>${esc(n.evidence)}</div>${stageContext(n)?'<div class="contextLine">'+esc(stageContext(n))+'</div>':''}<div class="first"><b>First step</b> ${esc(n.how)}</div>${resources||box('No matching resource found in this catalog.')}</div></div>`
 }
@@ -664,6 +664,7 @@ async function run(command,button){
  finally{if(button)button.disabled=false}
 }
 $p.onclick=e=>{const b=e.target.closest('button[data-action]');if(b)run(b.dataset.action,b)}
+action('releases',key=>ReleaseFiles.show(get(key)))
 action('download',(key,button)=>downloadResource(get(key),button))
 action('stackZip',(_,button)=>skillDownloads.download(stack.map(get).filter(d=>d?.t===1),button))
 action('read',key=>{const d=get(key);if(d&&data.indexOf(d)<0)data.push(d);if(!d)throw Error('This item is no longer available.');openItem(data.indexOf(d))})
@@ -801,7 +802,7 @@ function card(x,i){
  <h3>${esc(d.t===1?d.name:d.repo)}</h3>
  <div class="because">${esc(x.why)}</div>${advice(x)}
  ${!x.advice&&desc&&(d.summary||d.t===2||!d.prefix||d.repo==='anthropics/skills')?'<p>'+esc(desc)+'</p>':''}
- <div class="row">${btn(d.t===1?'Review skill':'Read README','read:'+d.key,'primary')}${btn('Download ZIP','download:'+d.key)}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}${d.t===1&&d.installed?'<span class="minor">Installed</span>':''}</div></div>`
+ <div class="row">${btn(d.t===1?'Review skill':'Read README','read:'+d.key,'primary')}${btn('Download ZIP','download:'+d.key)}${btn('Apps & files','releases:'+d.key)}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}${d.t===1&&d.installed?'<span class="minor">Installed</span>':''}</div></div>`
 }
 function paint(){
  if(view!==0||!$('results'))return
@@ -895,7 +896,7 @@ function dnaReport(r){
 function stackView(){
  const area=$('stackList');if(!area)return
  const install=$p.querySelector('[data-action=batch]');install.hidden=!stack.some(key=>get(key)?.t===1);$p.querySelector('[data-action=stackZip]').hidden=install.hidden
- area.innerHTML=stack.map(k=>{const d=get(k);return line(d?.name||'Unavailable',d?(d.t===1?'Skill · ':'Repository · ')+d.repo+(d.installed?' · Installed':''):'Missing from catalog',(d?btn('Review','read:'+k)+btn('Download ZIP','download:'+k):'')+btn('Remove','remove:'+k))}).join('')||box('Add a skill or repository from Find matches.')
+ area.innerHTML=stack.map(k=>{const d=get(k);return line(d?.name||'Unavailable',d?(d.t===1?'Skill · ':'Repository · ')+d.repo+(d.installed?' · Installed':''):'Missing from catalog',(d?btn('Review','read:'+k)+btn('Download ZIP','download:'+k)+btn('Apps & files','releases:'+k):'')+btn('Remove','remove:'+k))}).join('')||box('Add a skill or repository from Find matches.')
  $('personal').innerHTML=savedStacks.map((s,i)=>line(s.title,s.keys.length+' items',btn('Load','load:'+i)+btn('Delete','delete:'+i))).join('')||'<p>Your private stacks stay in this browser.</p>'
  const shared=account.stacks||[],following=account.following||[]
  $('shared').innerHTML='<p>'+(account.shared?'Connected to the shared ratings server.':'Local server only. Configure a shared hub to reach other PCs.')+'</p>'+([...shared].sort((a,b)=>Number(following.includes(b.login))-Number(following.includes(a.login))).map(s=>line(s.title,'@'+s.login+' · '+s.keys.length+' items',btn('Customize','loadShared:'+s.key)+(s.mine?btn('Unpublish','unpublish:'+s.key):btn(following.includes(s.login)?'Unfollow':'Follow','follow:'+s.login)))).join('')||'No published stacks yet.')

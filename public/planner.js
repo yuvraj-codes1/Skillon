@@ -27,7 +27,7 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  skills.get(name).push(d)
  }
  }
- const quality=d=>(scores.get(d.key)||0)*10+Math.min(1,(ratings[d.key]?.count||0)/8)*(ratings[d.key]?.avg||0)*.2+(d.summary?1.6:0)+(d.project?1:0)+Math.log10(1+(d.stars||0))*.12+(ratings[d.key]?.avg||0)*.1+(typeof StudioGuide==='undefined'?0:StudioGuide.preferences(d,ratings,typeof state==='undefined'?{}:state,typeof stack==='undefined'?[]:stack))
+ const quality=d=>(scores.get(d.key)||0)*10+Math.min(1,(ratings[d.key]?.count||0)/8)*(ratings[d.key]?.avg||0)*.2+(d.summary?1.6:0)+(d.project?1:0)+Math.log10(1+(d.stars||0))*.12+(ratings[d.key]?.avg||0)*.1
  function add(label,skillHints,repoHints,why,how,optional=false){
  if(need.some(n=>n.label===label))return
  if(hintsOut)for(const k of (skillHints+" "+repoHints).split(" "))if(k)hintsOut.add(k.toLowerCase())
@@ -112,19 +112,6 @@ function makePlan(idea,rows,semantic,kind,ratings={},inspection=null,hintsOut=nu
  }
  }
 
- const visualInput=has(/\b(camera|webcam|photos?|images?|video frames?)\b/)
- const recognize=has(/\b(recogni[sz]\w*|identif\w*|classif\w*|detect\w*|predict\w*)\b/)
- const offline=has(/\b(offline|on device|local only|without internet)\b/)
- const model=recognize&&visualInput||has(/\b(?:inference|neural network|machine learning|llm|model training)\b/)
- if(visualInput&&recognize){
-  add('Capture and prepare images','computer-vision opencv','opencv/opencv','The model needs inputs with consistent dimensions, orientation and color.','Test a sample image, a rotated photo and a low-light capture. Confirm preprocessing matches the model input.')
-  add('Validate the recognition model','machine-learning-engineer ml-engineer','pytorch/vision tensorflow/models','Check how the model handles unfamiliar subjects before using its output.','Keep separate test examples for each label. Measure false matches and let the app show an uncertain result.')
- }
- if(offline&&model)add('Run inference offline','onnx-runtime tensorflow-lite','microsoft/onnxruntime tensorflow/tensorflow','Inference must run within the target device’s memory and processing limits.','Try a small compatible model with networking disabled. Measure startup time, peak memory and prediction quality on the target device.')
- if(offline&&(app||website)&&has(/\b(save|store|records?|history|database|sync|data)\b/))
-  add('Local data and recovery','sqlite-development indexeddb','sqlite/sqlite dexie/dexie.js','Work must survive closing the application without a connection.','Save a test record in local storage, restart offline and read it back. Check what happens when two copies change.')
- if(has(/\b(?:transcri\w*|speech to text)\b/))
-  add('Speech transcription','audio-transcriber speech-to-text','openai/whisper ggml-org/whisper.cpp','The next step needs a transcript in the expected language and format.','Use a short audio sample with a known transcript. Verify timing, names and background noise before processing long recordings.')
  const requirements=[
  [/\b(?:telegram)\b.*(?:alert|bot|notify|message)|\bbot\b.*telegram/,'Telegram bot','telegram-bot-builder telegram-bot-messaging','python-telegram-bot/python-telegram-bot','Deliver updates to the right conversation.','Use a private test chat. Send one sample alert, then check that a retry does not duplicate it.'],
  [/\b(?:opencv|object detection|computer vision|image recognition)\b/,'Computer vision','opencv','opencv/opencv spmallick/learnopencv','A frame pipeline lets you test detection independently of the camera.','Run the detector on one labelled frame. Compare misses and false positives before measuring live frame rate.'],
@@ -307,7 +294,7 @@ function solutionPlan(problem,rows,kind){
   if(!named&&topic.length>1&&hit.length<2)continue
   if(problem.reference&&topic.some(w=>/^(unity|godot|unreal|flutter|angular|django|vue|nextjs|rails|laravel|swift|kotlin|rust|spring|fastapi)$/.test(w)&&!evidence.has(w)))continue
   // A short task often has just one word distinguishing two different uses.
-  if(!named&&actions.length&&topic.length<=4&&topic.some(w=>!hit.includes(w)&&!/^(file|document|format|size|script|automatically|quickly|free|multiple)$/.test(w)))continue
+  if(!named&&actions.length&&topic.length<=4&&topic.some(w=>!hit.includes(w)&&!/^(file|document|format|size|automatically|quickly|free|multiple)$/.test(w)))continue
   if(!named&&actions.some(w=>!hit.includes(w)))continue
   if(!named&&topic.some(w=>/^(duplicate|password|background|noise|lossless|subtitles?|screen|audio|video|photo|invoice|receipt)$/.test(w)&&!hit.includes(w)))continue
   if(!named&&topic.includes('ocr')&&!hit.includes('ocr'))continue
@@ -339,7 +326,6 @@ function solutionPlan(problem,rows,kind){
   add(d,d.name,d.capabilities||(d.summary||d.desc||'').slice(0,250)||'The catalog title or topics match your request.',
     d.instructions||(d.t===1?'Review SKILL.md and its required permissions. Give your agent a small example for '+subject+' and check the result before using real data.':'Check the README for installation and a '+subject+' example. Test it with sample data before using the original.'))
   const stage=plan.need.at(-1)
-  stage.match={score,group:topic.join(' ')}
   stage.evidence='Matched '+subject+(offline?' · offline':'')+(check.length?' · Confirm in the docs: '+check.join(', '):'')
  }
  if(!plan.need.length)plan.assumptions.push('No close match in the current catalog. Add the device, input format or exact error to narrow the search.')

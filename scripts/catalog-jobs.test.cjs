@@ -3,7 +3,7 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path')
 const source=f=>fs.readFileSync(path.join(__dirname,'..','public',f+'.js'),'utf8')
 function worker(){
  const ctx=vm.createContext({onmessage:null,importScripts(){},Blob,Response,AbortSignal,crypto:globalThis.crypto,DecompressionStream,setTimeout,fetch:async()=>{throw Error('offline')}})
- for(const name of ['catalog-terms','categories','discovery','insights','studio-index','engine','catalog-worker'])vm.runInContext(source(name),ctx)
+ for(const name of ['catalog-terms','categories','discovery','insights','catalog-worker'])vm.runInContext(source(name),ctx)
  return ctx
 }
 const query={count:256,words:[],filters:['','','',''],ranks:new Map(),ratings:new Map(),now:Date.now(),type:0,cat:0,lens:''}
@@ -100,30 +100,4 @@ test('regular public GitHub search requests stars descending, without changing S
  assert.match(regular,/search\/repositories\?per_page=50&sort=stars&order=desc&page=/)
  const studio=js.slice(0,js.indexOf('window.searchPage='))
  assert(!studio.includes('sort=stars&order=desc'))
-})
-test('large star-sorted pages skip irrelevant archive blocks and keep exact totals',async()=>{
- const w=worker(),reads=[]
- vm.runInContext("this.idx=StudioIndex;this.terms=CatalogTerms",w)
- const count=256*401
- const manifest={count,blocks:Array(401),terms:{},counts:[[count,0,count]]}
- w.index=async()=>manifest
- const hash=w.terms.hash('s:1000')
- w.idx.bucket=async()=>new Map([[hash,[256*400]]])
- w.page=async(m,n)=>{reads.push(n);return [{...example,stars:3000}]}
- const result=await w.directory({q:{...query,id:3,count,sort:1},keys:[2000,1200],offset:0,size:2})
- assert.equal(result.total,count)
- assert.equal(result.slots[0].stars,3000)
- assert.equal(result.slots[1],-1)
- assert(reads.length>0&&reads.every(n=>n===400))
-})
-test('incremental task postings prefer the new matching description and reset cleanly',async()=>{
- const w=worker(),s=source('studio')
- vm.runInContext(s.slice(s.indexOf('const stop=new Set('),s.indexOf('const families=')),w)
- const run=()=>w.solve({kind:'both',terms:['narwhal','transcribe'],count:0})
- w.seed({reset:true,rows:[example]})
- assert.equal((await run()).length,0)
- w.seed({reset:false,rows:[{...example,key:'whale',desc:'Transcribing narwhal calls'}]})
- assert.equal((await run())[0].d.key,'whale')
- w.seed({reset:true,rows:[example]})
- assert.equal((await run()).length,0)
 })

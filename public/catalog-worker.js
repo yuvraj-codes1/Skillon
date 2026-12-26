@@ -1,5 +1,5 @@
 'use strict'
-importScripts('/catalog-terms.js','/categories.js','/discovery.js','/insights.js','/catalog-language.js')
+importScripts('/catalog-terms.js','/categories.js','/discovery.js','/insights.js','/catalog-language.js','/studio-index.js','/engine.js')
 const types=['All resources','AI Agent Skills','Repositories']
 const root='https://raw.githubusercontent.com/yuvraj-codes1/Skillon/skillon-data/blocks/'
 const blocks=new Map(),inflight=new Map()
@@ -10,20 +10,55 @@ async function read(url){
  if(!r.ok)throw Error('Catalog unavailable')
  return r
 }
+const manifests=new Map()
+function matchesRevision(m,count){
+ return m?.v===1&&m.count===count&&Array.isArray(m.blocks)&&m.blocks.length*256===count
+}
+// GitHub's branch CDN can briefly serve different revisions for two files.
+// Pin reads to a matching immutable commit during that window.
+let commits,checkedAt=0
+async function pinned(count){
+ if(!commits||Date.now()-checkedAt>120000){
+  checkedAt=Date.now()
+  commits=read('https://api.github.com/repos/yuvraj-codes1/Skillon/commits?sha=skillon-data&per_page=3').then(r=>r.json())
+ }
+ for(const {sha} of await commits){
+  if(!/^[a-f0-9]{40}$/.test(sha))continue
+  const base=root.replace('/skillon-data/','/'+sha+'/')
+  const m=await (await read(base+'index.json')).json()
+  if(matchesRevision(m,count))return {...m,base}
+ }
+ throw Error('Archive changed')
+}
 async function index(count){
  if(manifest?.count===count)return manifest
- const m=await (await read(root+'index.json?size='+count)).json()
- if(m.v!==1||m.count!==count||m.blocks.length*256!==count)throw Error('Archive changed')
- manifest=m
- return m
+ if(!manifests.has(count)){
+  const request=(async()=>{
+   const m=await (await read(root+'index.json?size='+count)).json()
+   manifest=matchesRevision(m,count)?{...m,base:root}:await pinned(count)
+   return manifest
+  })().finally(()=>manifests.delete(count))
+  manifests.set(count,request)
+ }
+ return manifests.get(count)
 }
-async function decode(r,sha){
+async function verified(m,path,sha,isPage){
+ try{return await decode(await read((m.base||root)+path),sha,isPage)}
+ catch(error){
+  if(m.base&&m.base!==root)throw error
+  const fixed=await pinned(m.count)
+  if(fixed.ids!==m.ids)throw error
+  m.base=fixed.base
+  return decode(await read(m.base+path),sha,isPage)
+ }
+}
+async function decode(r,sha,isPage=true){
  const bytes=await r.arrayBuffer()
  const hash=await crypto.subtle.digest('SHA-256',bytes)
  if(Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')!==sha)throw Error('Bad catalog block')
  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
  const records=await new Response(stream).json()
- if(records.length!==256)throw Error('Missing rows')
+ if(isPage&&records.length!==256)throw Error('Missing rows')
  return {records,bytes}
 }
 async function page(m,n){
@@ -37,9 +72,7 @@ async function page(m,n){
   const hit=await store?.match(url).catch(()=>null)
   let result=hit&&await decode(hit,sha).catch(()=>null)
   if(!result){
-   for(let attempt=0;attempt<2;attempt++){
-    try{result=await decode(await read(url),sha);break}catch(e){if(attempt)throw e}
-   }
+   result=await verified(m,url.slice(root.length),sha,true)
    await store?.put(url,new Response(result.bytes)).catch(()=>{})
   }
   if(blocks.size>=96)blocks.delete(blocks.keys().next().value)
@@ -114,13 +147,41 @@ function merge(local,remote,start,end){
  }
  return slots
 }
+// If the local page already clears a star threshold, rows below it
+// cannot appear in the merged page. Facet counts still use the full manifest.
+async function topDirectory(q,keys,end,current){
+ if(q.sort!==1||q.semantic||q.words.length||q.source||q.tag||q.lens||q.filters.some(Boolean))return
+ const threshold=[10000,1000,100].find(n=>keys[end-1]>=n)
+ if(!threshold||q.count<=8192)return
+ const m=await index(q.count)
+ if(!m.terms||!m.counts)return
+ const tag=CatalogTerms.hash('s:'+threshold)
+ const ids=(await StudioIndex.bucket(m,parseInt(tag,36)%512)).get(tag)||[]
+ const queue=[...new Set(ids.map(id=>id>>>8))]
+ if(queue.length>m.blocks.length*.75)return
+ const rows=[]
+ await Promise.all(Array.from({length:4},async()=>{
+  while(queue.length&&current()){
+   const n=queue.shift(),items=await page(m,n)
+   items.forEach((d,i)=>{
+    if(d.stars>=threshold&&(!q.type||d.t===q.type)&&(!q.cat||resourceCategories(d).includes(q.cat)))rows.push([n*256+i,d.stars])
+   })
+  }
+ }))
+ if(!current())throw Error('Superseded')
+ rows.sort((a,b)=>b[1]-a[1]||a[0]-b[0])
+ return {rows,totals:m.counts[q.cat],counts:m.counts.map(row=>row[q.type]),total:m.counts[q.cat][q.type]}
+}
 async function directory({q,offset,size,keys}){
  const rev=++generation
- const result=await select(q,()=>rev===generation)
+ const current=()=>rev===generation
+ const top=await topDirectory(q,keys,offset+size,current).catch(()=>null)
+ if(!current())throw Error('Superseded')
+ const result=top||await select(q,current)
  const order=merge(keys,result.rows,offset,offset+size)
  const m=await index(q.count)
  const slots=await Promise.all(order.map(async id=>id<0?id:(await page(m,id>>>8))[id%256]))
- return {slots,counts:result.counts,totals:result.totals,total:result.rows.length}
+ return {slots,counts:result.counts,totals:result.totals,total:result.total??result.rows.length}
 }
 function line(cells){
  return cells.map(v=>'"'+String(v??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')+'\r\n'
@@ -174,8 +235,15 @@ function labels(d){
  if(!terms.has(d))terms.set(d,tokens([d.name,d.slug,d.repo.split('/').pop(),...(d.topics||[])].join(' ')))
  return terms.get(d)
 }
+const desktopModels=false
+let data
 function seed({reset,rows}){
+ if(typeof StudioIndex!=='undefined'){
+  StudioIndex.seed(rows,reset)
+  vectorTask=null
+ }
  if(reset){activeRows=[];postings=new Map();seedSize=0}
+ data=activeRows
  for(const d of rows){
   activeRows.push(d);seedSize++
   for(const w of labels(d)){
@@ -187,7 +255,7 @@ function seed({reset,rows}){
 async function studio({channel='plan',count,main,expanded,excluded,hints,kind,groups}){
  const rev=++rounds[channel],current=()=>rev===rounds[channel]
  const tasks=groups?.length?taskPool(groups,kind):null
- if(tasks)for(const d of activeRows)tasks.visit(d,true)
+ if(tasks)for(const d of StudioIndex.candidates(groups))tasks.visit(d,true)
  const best=[[],[],[]],named=[],local=new Set(),freq=new Map()
  for(const w of [...main,...expanded]){
   const list=postings.get(w)||[]
@@ -222,7 +290,7 @@ async function studio({channel='plan',count,main,expanded,excluded,hints,kind,gr
  function compareRank(a,b){return b.rank-a.rank||a.d.key.localeCompare(b.d.key)}
  if(count){
   const m=await index(count)
-  await scan(m,d=>{
+  await StudioIndex.search(m,groups||[],main,hints,d=>{
    for(const w of labels(d))if(freq.has(w))freq.set(w,freq.get(w)+1)
    tasks?.visit(d,false)
    consider(d,false)
@@ -271,8 +339,8 @@ function taskPool(groups,kind){
 async function solve({terms,groups=[terms],count,kind}){
  const rev=++rounds.plan,active=()=>rev===rounds.plan
  const {visit,results}=taskPool(groups,kind)
- for(const d of activeRows)visit(d,true)
- if(count)await scan(await index(count),d=>visit(d,false),active)
+ for(const d of StudioIndex.candidates(groups))visit(d,true)
+ if(count)await StudioIndex.search(await index(count),groups,[],[],d=>visit(d,false),active)
  if(!active())throw Error('Superseded')
  return results()
 }
@@ -284,7 +352,7 @@ async function duplicateSkills({rows,count}){
  const m=await index(count)
  if(!/^[a-f0-9]{64}$/.test(m.ids))throw Error('Missing identities')
  if(archivedIDs?.sha!==m.ids){
-  const bytes=await (await read(root+'identities.gz?v='+m.ids)).arrayBuffer()
+  const bytes=await (await read((m.base||root)+'identities.gz?v='+m.ids)).arrayBuffer()
   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
   if(Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')!==m.ids)throw Error('Bad identities')
   const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
@@ -310,6 +378,6 @@ async function duplicateSkills({rows,count}){
 }
 
 onmessage=async({data:{id,op,args}})=>{
- try{postMessage({id,result:await ({directory,studio,solve,duplicateSkills,seed,begin,append,download})[op](args)})}
+ try{postMessage({id,result:await ({preload:async()=>{await loadVectors();return true},vectors:idea=>semantic(idea),directory,studio,solve,duplicateSkills,seed,begin,append,download})[op](args)})}
  catch{postMessage({id,error:true})}
 }

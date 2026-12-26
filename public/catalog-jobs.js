@@ -4,7 +4,7 @@ const CatalogJobs=(()=>{
  const pending=new Map()
  function run(op,args){
   if(!worker){
-   worker=new Worker('/catalog-worker.js')
+   worker=new Worker('/catalog-worker.js?v=studio2')
    worker.onmessage=({data:{id,result,error}})=>{
     const task=pending.get(id)
     if(!task)return
@@ -79,7 +79,10 @@ const CatalogJobs=(()=>{
     }
    },q.words.length?150:0)
   }
-  if(!ready)return {pending:true,total:0,rows:[]}
+  if(!ready){
+   const simple=!lens&&!q.words.length&&!q.source&&!q.tag&&!q.filters.some(Boolean)&&!matches
+   return {pending:true,total:simple?CatalogPages.count(cat,type):0,simple,rows:[]}
+  }
   const visible=ready.slots.map(i=>typeof i==='number'?items[~i]:i)
   return {total:ready.total,visible,rows:visible.filter(d=>CatalogPages.remote.has(d)),facets:ready}
  }
@@ -107,12 +110,17 @@ const CatalogJobs=(()=>{
   finally{button.disabled=false}
  }
  // Index only public catalog fields. Rebuild whenever discovery replaces the snapshot.
+ const memo=new Map()
  let seeded
  function prepare(snapshot){
   if(seeded?.size===snapshot.length&&snapshot.every((d,i)=>seeded.snapshot[i]===d))return seeded.job
+  const before=seeded
+  const append=before&&before.size<snapshot.length&&before.snapshot.every((d,i)=>snapshot[i]===d)
   const entry=seeded={snapshot,size:snapshot.length}
+  memo.clear()
   entry.job=(async()=>{
-   for(let start=0;start<entry.size;start+=1024){
+   if(append)await before.job
+   for(let start=append?before.size:0;start<entry.size;start+=1024){
     if(entry!==seeded)throw Error('Catalog changed')
     const rows=snapshot.slice(start,start+1024).map(({key,name,slug,repo,t,topics,desc,summary,stars,capabilities,instructions})=>({key,name,slug,repo,t,topics,desc,summary,stars,capabilities,instructions}))
     await run('seed',{reset:start===0,rows})
@@ -122,8 +130,23 @@ const CatalogJobs=(()=>{
   })().catch(e=>{if(entry===seeded)seeded=null;throw e})
   return entry.job
  }
- async function plan(idea,result,kind,inspection,signal,relatedMatches){
-  const count=CatalogPages.count(0,0)
+ async function cached(op,args,signature){
+  const version=seeded
+  const key=JSON.stringify([op,signature])
+  if(memo.has(key))return structuredClone(memo.get(key))
+  const rows=await run(op,args)
+  if(version===seeded){
+   if(memo.size>=16)memo.delete(memo.keys().next().value)
+   memo.set(key,structuredClone(rows))
+  }
+  return rows
+ }
+ async function vectors(idea){
+  await prepare(data.filter(d=>!CatalogPages.remote.has(d)))
+  return cached('vectors',idea,idea)
+ }
+ async function plan(idea,result,kind,inspection,signal,relatedMatches,localOnly=false){
+  const count=localOnly?0:CatalogPages.count(0,0)
   const hints=new Set()
   const local=data.filter(d=>!CatalogPages.remote.has(d))
   const ratings=account.ratings||{}
@@ -156,9 +179,10 @@ const CatalogJobs=(()=>{
    }
    const related=new Set([...expanded.keys(),...[...neighbors].filter(([,v])=>v>1.5).map(([w])=>w)])
    await job
-   if(signal.aborted)return fallback()
-   const found=problem?await run('solve',{terms:problem.terms,groups,count,kind}):await run('studio',{channel:relatedMatches?'search':'plan',count,kind,groups,hints,main:new Set(main),expanded:related,excluded})
-   if(signal.aborted)return fallback()
+   if(signal.aborted)return {need:[]}
+   const signature=[count,kind,groups,main,[...related],[...excluded],[...hints],!!relatedMatches]
+   const found=problem?await cached('solve',{terms:problem.terms,groups,count,kind},signature):await cached('studio',{channel:relatedMatches?'search':'plan',count,kind,groups,hints,main:new Set(main),expanded:related,excluded},signature)
+   if(signal.aborted)return {need:[]}
    for(const x of found){
     x.d=x.local?lookup.get(x.d.key):CatalogPages.remember(x.d)
     if(x.d&&!x.task)picks.add(x.d)
@@ -170,13 +194,15 @@ const CatalogJobs=(()=>{
    if(!relatedMatches)expandPlan(plan,idea,null,groups,found.map(x=>x.d).filter(Boolean),kind)
    return plan
   }catch{
-   if(!signal.aborted)githubStatus='Archive temporarily unavailable. Using local matches.'
+   if(signal.aborted)return {need:[]}
+   githubStatus='Archive temporarily unavailable. Using local matches.'
    return fallback()
   }
  }
  function warm(){
+  if(assist)run('preload',null).catch(()=>{})
   if(data.length)prepare(data.filter(d=>!CatalogPages.remote.has(d))).catch(()=>{})
  }
  const duplicateSkills=(rows,count)=>run('duplicateSkills',{rows,count})
- return {directory,download,plan,invalidate,warm,duplicateSkills}
+ return {version:()=>localRevision,vectors,directory,download,plan,invalidate,warm,duplicateSkills}
 })()

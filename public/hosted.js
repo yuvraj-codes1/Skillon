@@ -71,7 +71,19 @@ function yieldCatalog(){
 async function catalogWeb(onBase,knownFeed,reuseArchive){
  const archive=Archive.load(reuseArchive)
  const latest=knownFeed||cloud('/api/feed',{signal:AbortSignal.timeout(12000)}).catch(()=>null)
- const result=await (await fetch('/catalog.json',{signal:AbortSignal.timeout(25000)})).json()
+ let result
+ for(let attempt=0;attempt<3;attempt++){
+  try{
+   const response=await fetch('/catalog.json',{signal:AbortSignal.timeout(25000),cache:attempt?'reload':'default'})
+   if(!response.ok)throw Error('Catalog unavailable')
+   result=await response.json()
+   if(!Array.isArray(result.rows)||!result.rows.length)throw Error('Incomplete catalog')
+   break
+  }catch(e){
+   if(attempt===2)throw e
+   await new Promise(done=>setTimeout(done,350*(attempt+1)))
+  }
+ }
  if(result.topicIndex?.length===result.rows.length){
   result.rows.forEach((row,i)=>classified.set(row,result.topicIndex[i]))
   delete result.topicIndex

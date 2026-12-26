@@ -35,6 +35,7 @@ try{state=JSON.parse(localStorage.skillScout||'{}')}catch{}
 const mark=on=>'<svg width="18" height="20" viewBox="0 0 20 22" stroke="currentColor" stroke-width="1.7" fill="'+(on?'currentColor':'none')+'"><path d="M4 3Q4 2 5 2H15Q16 2 16 3V19L10 15L4 19Z"/></svg>'
 function change(k,field,n){CatalogJobs.invalidate();let s=state[k]??={};s[field]=field==='saved'?!s.saved:s.rating===n?0:n;try{localStorage.skillScout=JSON.stringify(state)}catch{alert('Changes will last only for this session.')}render()}
 const searchable=new WeakMap()
+let defaultListing,typingTimer
 Insights.controls()
 function searchText(d){
  if(!searchable.has(d))searchable.set(d,[d.name,d.repo,d.key,d.desc,d.summary,(d.topics||[]).join(" "),categoryNames(d),types[d.t]].join(' ').toLowerCase().replace(/[-_]/g,' '))
@@ -46,8 +47,13 @@ $('saved').classList.toggle('on',only);$('explore').classList.toggle('on',!only&
 let words=$('query').value.toLowerCase().replace(/[-_]/g,' ').trim().split(/\s+/)
 const matches=window.meaning?.q===$('query').value.trim()?window.meaning.ranks:null
 const source=$('repo').value
-let items=data.filter(d=>(only||mode||searchSet||!CatalogPages.remote.has(d))&&(!source||d.repo===source)&&(!searchSet||searchSet.has(d.key))&&(!mode||d.installed)&&(!only||state[d.key]?.saved)&&(!words[0]||matches?.has(d.key)||words.every(w=>searchText(d).includes(w))))
-if(!only&&!mode){items=uniqueResources(items,matches);if(!source&&!searchSet&&!words[0])updateTotals(items)}
+const baseView=!only&&!mode&&!searchSet&&!source&&!words[0]&&!matches
+const reuse=baseView&&defaultListing?.data===data&&defaultListing.length===data.length&&defaultListing.version===CatalogJobs.version()
+let items=reuse?defaultListing.items:data.filter(d=>(only||mode||searchSet||!CatalogPages.remote.has(d))&&(!source||d.repo===source)&&(!searchSet||searchSet.has(d.key))&&(!mode||d.installed)&&(!only||state[d.key]?.saved)&&(!words[0]||matches?.has(d.key)||words.every(w=>searchText(d).includes(w))))
+if(!only&&!mode&&!reuse){
+ items=uniqueResources(items,matches)
+ if(baseView){defaultListing={items,data,length:data.length,version:CatalogJobs.version()};updateTotals(items)}
+}
 items=Insights.filter(discoveryView(items),words.join(" "))
 const unfiltered=items
 items=items.filter(d=>(!cat||resourceCategories(d).includes(cat))&&(!type||type===d.t))
@@ -195,8 +201,9 @@ $('find').onclick=()=>searchPublic(false)
 $('githubMore').onclick=()=>searchPublic(true)
 $('lens').onchange=()=>{$('sort').selectedIndex=$('lens').value?0:1;render()}
 $('sort').onchange=()=>{$('lens').value='';render()}
-$('tagFilter').oninput=render
-$('query').oninput=()=>{if(searchSet||$('find').disabled){clearDiscovery();searchSet=null;$('notice').textContent=''}render()}
+function scheduleFiltering(){clearTimeout(typingTimer);typingTimer=setTimeout(render,80)}
+$('tagFilter').oninput=scheduleFiltering
+$('query').oninput=()=>{if(searchSet||$('find').disabled){clearDiscovery();searchSet=null;$('notice').textContent=''}scheduleFiltering()}
 function hub(action,params=''){return request('/community?action='+action+params,{signal:AbortSignal.timeout(30000),method:'POST',headers:{'X-Skillon':'community'}})}
 function updateAccount(obj){
  account=obj
@@ -258,7 +265,7 @@ async function loadCatalog(force,knownFeed,reuseArchive){
  $('sync').disabled=true
  $('sync').textContent='↻ Syncing GitHub…'
  try{
- const result=await request('/catalog'+(force?'?refresh':''),{knownFeed,reuseArchive,onBase:data.length>48?null:rows=>{
+ const result=await request('/catalog'+(force?'?refresh':''),{knownFeed,reuseArchive,onBase:lastSync?null:rows=>{
   if(searchSet||document.querySelector('dialog[open]'))return
   data=rows;repoOptions();updateFolders();openDeepLink(false)
   $('sync').textContent='↻ Updating live results…'
@@ -387,4 +394,4 @@ async function readDoc(file){
  }catch(e){doc.textContent='Unable to load this page. '+e.message}
 }
 
-</script><script src="/planner.js"></script><script src="/studio.js"></script></body></html>
+</script><script src="/studio-guide.js"></script><script src="/planner.js"></script><script src="/studio.js"></script></body></html>

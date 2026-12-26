@@ -61,7 +61,53 @@ function taskTokens(s){
  .filter(w=>!stop.has(w)||taskWords.has(w)).map(w=>taskWords.get(w)||w)
  .filter(w=>!/^(?:how|want|looking|tools|computers|agent|then|plus|finally|first|help|software|free|apps|program|open|source|please|really|solve|problem|easy|fast|github|need|recommend|suggest|someone|possible|work|works|anything|something|able|existing|best|would|can|could|should|one|way|there|between|another|without|instead|like|while|having|every|from|where|using|repo|repository|skill|tool|make|making|built|build|building|system|available|have|simple|use|used|also|just|any|that|with|into|then|does|find|about|this|when|them|than|through|because|which|really|getting|their|these|both|other|connecting|connect|device|devices|local|offline|internet|only|same|but|computer|phone)$/.test(w)))]
 }
+// Correct only high-confidence task words. Preserve unknown product names, paths and URLs.
+const taskVocabulary='android windows linux macos iphone keyboard mouse laptop computer application website database authentication payment scheduling notifications invoice automation workflow tracking translation transcription subtitles document scanned spreadsheet duplicate background recording audio video record recording transcribe translate conversion convert compress extract remove backup recover monitoring offline download upload calendar inventory dashboard forecast detection classification'.split(' ')
+function normalizeBrief(input){
+ const corrections=new Map()
+ const fixed=input.normalize('NFKC').replace(/https?:\/\/\S+|[\w.+/@\\:-]+/gi,(word,pos,all)=>{
+  if(!/^[a-z]{6,18}$/i.test(word)||/(using|called|named|with library)\s+$/i.test(all.slice(0,pos)))return word
+  const w=word.toLowerCase()
+  if(taskVocabulary.includes(w)||w.endsWith('s')&&taskVocabulary.includes(w.slice(0,-1))||/ed$|ing$/.test(w))return word
+  if(corrections.has(w))return corrections.get(w)
+  const candidates=taskVocabulary.filter(v=>{
+   if(Math.abs(w.length-v.length)>1)return false
+   let i=0
+   while(i<w.length&&w[i]===v[i])i++
+   if(w.length===v.length)return w.slice(i+1)===v.slice(i+1)||w[i]===v[i+1]&&v[i]===w[i+1]&&w.slice(i+2)===v.slice(i+2)
+   return w.length>v.length?w.slice(i+1)===v.slice(i):v.slice(i+1)===w.slice(i)
+  })
+  const corrected=candidates.length===1?candidates[0]:word
+  corrections.set(w,corrected)
+  return corrected
+ })
+ return fixed.replace(/\b(?:i wanna|i'd like to|im trying to|i['’]?m trying to)\b/gi,'I want to')
+ .replace(/\b(?:wanna|need 2)\b/gi,'want to').replace(/\b(?:pls|plz)\b/gi,'please')
+ .replace(/\b(?:without (?:an? )?internet(?: connection)?|without going online|no internet|locally only)\b/gi,'offline')
+ .replace(/\b(?:speech|voice|audio)[ -]to[ -]text\b/gi,'transcribe audio')
+ .replace(/\bturn (.+?) into (.{1,45}?)(?=[,.;\n]|$)/gi,(s,a,b)=>/^(?:a |my |the )?(?:phone|android|iphone|mobile|tablet)/i.test(a)?s:'convert '+a+' to '+b)
+ .replace(/\b(?:back up|make a backup of)\b/gi,'backup')
+ .replace(/\b(?:get rid of|delete|erase)\b/gi,'remove')
+ .replace(/\b(?:make|shrink) (?:my |the )?(\w+) (?:files? )?smaller\b/gi,'compress $1 files')
+ .replace(/\b(?:pull|read|recognize) text (?:from|out of) (?:a |my )?(photos?|images?|scans?)\b/gi,'OCR $1 text')
+ .replace(/\b(?:and then|after that|followed by|next,?)\b(?=\s+(?:extract|send|save|convert|upload|generate|translate|transcribe|merge|compress|sync|export|record)\b)/gi,' then ')
+}
+function taskQuestions(input,problem){
+ const s=input.toLowerCase(),q=[]
+ if(problem?.control)return problem.questions
+ if(/\b(?:convert|conversion|converter)\b/.test(s)&&!/\b(?:to|into|as|output|target)\s+\w+|→|->/.test(s))
+  q.push(['Which format do you want as output?', 'For example, MP3 audio or an Excel spreadsheet'])
+ if(/\b(?:sync|transfer|mirror|backup)\b/.test(s)&&!/\b(?:between|from|to|onto|across|android|iphone|windows|macos|linux|usb|cloud|server|drive|nas)\b/.test(s))
+  q.push(['Where is the data now and where should it go?', 'For example, from Android to a Windows laptop'])
+ if(/\b(?:crash\w*|not working|fails?|broken|error)\b/.test(s)&&!/\b(?:exception|traceback|error [0-9]+|when|after)\b/.test(s))
+  q.push(['What happens when it fails?', 'Give the operation and error message, leaving out private details'])
+ if(/\b(?:offline|on.device)\b/.test(s)&&/\b(?:machine learning|inference|model|llm|recognition|classification)\b/.test(s)&&!/\b(?:cpu|gpu|android|ios|iphone|raspberry|windows|linux|macos|browser)\b/.test(s))
+  q.push(['Which device must run the model?', 'For example, an Android phone or a laptop with only a CPU'])
+ return q
+}
+
 function practicalIntent(input){
+ input=normalizeBrief(input)
  const {text,excluded}=studioIntent(input)
  const s=text.toLowerCase()
  if(/\b(?:build|building|develop|developing|implement|code|coding|making|create|make|design|write|debug|integrate)\b.{0,60}\b(?:app|game|website|tool|project|service|platform|bot|api|software|script|cli|plugin|extension|dashboard|system|model|library|program|pipeline|client|site|application)\b/.test(s))return null
@@ -95,10 +141,22 @@ function taskGroups(input,problem){
  const full=problem?problem.terms:clean(text).slice(0,40)
  const groups=full.length?[full]:[]
  if(problem?.control||problem?.losslessPng)return groups
- const parts=text.split(/[,;\n]+|\s+(?:and then|and|then|plus|with|including|that can|that will|followed by|as well as)\s+/i)
+ const parts=text.split(/(?:->|→|[.?!]\s+)|[,;\n]+|\s+(?:and then|and|then|plus|with|including|that can|that will|followed by|as well as)\s+/i)
+ // Derive search clauses for requirements often implied by the user's workflow.
+ if(!problem){
+  const inferred=[]
+  if(/\b(?:camera|webcam|photos?|images?)\b/i.test(text)&&/\b(?:recogni|identif|detect|classif)\w*/i.test(text))inferred.push('image classification','computer vision')
+  if(/\b(?:offline|on.device)\b/i.test(text)&&/\b(?:camera|model|inference|llm|classif\w*|recogni\w*)\b/i.test(text))inferred.push(/\b(?:camera|webcam|photos?|images?)\b/i.test(text)?'image model inference':'model inference')
+  if(/\b(?:receipt|invoice|document)s?\b/i.test(text)&&/\b(?:scann?\w*|extract|photo|camera)\b/i.test(text))inferred.push('OCR document')
+  parts.push(...inferred)
+ }
  const platforms=full.filter(w=>/^(windows|macos|linux|ubuntu|ios|android)$/.test(w))
  for(const part of parts){
   const words=clean(part).filter(w=>!platforms.includes(w))
+  if(words.length===1&&/^(merge|split|convert|compress|resize|edit|translate|backup|record|remove)$/.test(words[0])){
+   const objects=full.filter(w=>/^(pdf|xlsx|csv|video|audio|photo|subtitle|document|mp3|mp4|png|svg)$/.test(w))
+   if(objects.length===1)words.push(objects[0])
+  }
   if(words.length<2||words.every(w=>/^(file|data|user|project|mobile|online|game|free|simple|custom|code|service|management|python|javascript|react)$/.test(w)))continue
   const group=[...words.slice(0,18),...platforms]
   if(!groups.some(g=>g.length===group.length&&g.every(w=>group.includes(w))))groups.push(group)
@@ -108,6 +166,10 @@ function taskGroups(input,problem){
 }
 
 const families=[
+ ['classification detection recognition','inference vision classifier','recognition models'],
+ ['offline local','sqlite onnx tflite localfirst','offline processing'],
+ ['camera photo image','opencv vision camera','image capture'],
+ ['speech audio transcribe','whisper transcription speech','speech recognition'],
  ['receipt','invoice extraction ocr expense','receipt processing'],
  ['reminder','notification calendar email','reminders'],
  ['inventory stock','inventory warehouse','inventory management'],
@@ -232,7 +294,10 @@ const rank=(q,t,n)=>recommend(q,t,n).map(x=>x.d)
 
 
 const actions={};let assist=local('assist',true),analysisState=null,analysisCtrl=null
+let sourceController
 function stopAI(){
+ sourceController?.abort()
+ sourceController=null
  analysisCtrl?.abort()
  analysisCtrl=null
  round++
@@ -259,7 +324,7 @@ function publicKeywords(){
  if(goal==='Project recommendations')return []
  const safe=goal.replace(/\b(?:bearer|authorization|credentials?|access[ _-]?token|client[ _-]?secret)\s*[:=]?\s*\S+|\b[\w-]{30,}\b/gi,' ').replace(/\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]+|\b(?:api[ _-]?key|password|secret|token)\s+(?:is\s+)?\S+/gi,' ').replace(/https?:\/\/\S+|\S+@\S+|\S*[\\/_=]\S*|\b\S*\d{5,}\S*\b|\b(?:password|secret|token|key)\s*[:=]?\s*\S+/gi,' ')
  const generic=/^(making|made|good|working|friends|school|personal|software|something|anything|create|design|digital|free|modern|smart|cool|great|awesome|company|business|client|startup|professional|website|project|really|very|want|feature|features|online|develop|using|build|basic|custom|simple|new|like|similar|web|solution|help|tool|tools|looking|best|great|user|manage|management|service|provide|include|people|platform|work|available|specific|please|technology|support|different|based|way|needs|able|well|better|easy|including|etc|useful|productivity|output|input|making|thing|stuff|need|provide|provide|local|open|source)$/
- const words=interpret(safe.replace(/\b(?:skills?|agent|agents|github|repo|repository|repositories)\b/gi,' ')).main.filter(w=>/^[\p{L}][\p{L}\p{N}]{1,29}$/u.test(w)&&!generic.test(w)&&!projectWords.some(x=>tokens(x).includes(w)))
+ const words=interpret(normalizeBrief(safe).replace(/\b(?:skills?|agent|agents|github|repo|repository|repositories)\b/gi,' ')).main.filter(w=>/^[\p{L}][\p{L}\p{N}]{1,29}$/u.test(w)&&!generic.test(w)&&!projectWords.some(x=>tokens(x).includes(w)))
  const tools=tokens(safe.match(/\b(?:using|built with|based on|integrate with)\s+([\w.+-]+)/i)?.[1]||'')
  return [...new Set([...tools.filter(w=>words.includes(w)),...words])]
 }
@@ -363,6 +428,30 @@ function makeRows(plan){
  return items
 }
 function resetPlan(){githubStatus='';projectPlan=null;activeSemantic=null}
+function previewStudio(idea,problem,current,start){
+ // Use bundled examples and curated tools while the index and vectors load.
+ const sample=data.slice(0,650)
+ for(const row of data)if(row.instructions&&!sample.includes(row))sample.push(row)
+ const plan=problem?solutionPlan(problem,sample,filter):makePlan(idea,sample,{},filter,account.ratings||{},inspection)
+ return showEarly(plan,current,start)
+}
+function showEarly(plan,current,start){
+ if(current()&&plan.need.some(n=>n.items.length)){
+  setAI({phase:'ranking',title:'Early matches',hint:'Checking the full catalog for closer matches…',elapsed:performance.now()-start})
+  $('aiPanel')?.insertAdjacentHTML('beforeend',plan.need.filter(n=>n.items.length).slice(0,3).map(stageCard).join(''))
+  return true
+ }
+}
+function checkSources(plan,idea,ctrl){
+ if(!autoGithub||ctrl.signal.aborted||plan!==projectPlan||view!==0)return
+ sourceController?.abort()
+ sourceController=new AbortController()
+ StudioGuide.verify(plan,idea,AbortSignal.any([ctrl.signal,sourceController.signal]),stage=>{
+  if(plan!==projectPlan||view!==0||!autoGithub||ctrl.signal.aborted)return
+  const el=$('results')?.querySelector('[data-evidence="'+plan.need.indexOf(stage)+'"]')
+  if(el){el.textContent=stage.evidence;el.hidden=false}
+ }).catch(()=>{})
+}
 async function analyzeIdea(){
  const requestId=round,ctrl=new AbortController(),start=performance.now()
  analysisCtrl=ctrl
@@ -371,17 +460,29 @@ async function analyzeIdea(){
  setAI({phase:'thinking',title:'Checking project requirements…',hint:'Matching the different parts of your idea against the local catalog.'})
  try{
  const problem=!inspection&&practicalIntent(idea)
- if(!problem)CatalogJobs.warm()
- const result=problem?{matches:[]}:await aiRequest('semantic',{idea},ctrl.signal).catch(()=>({matches:[]}))
+ CatalogJobs.warm()
+ await yieldCatalog()
+ if(!current())return
+ const early=previewStudio(idea,problem,current,start)
+ await yieldCatalog()
+ if(!current())return
+ const model=problem?{matches:[]}:aiRequest('semantic',{idea},ctrl.signal).catch(()=>({matches:[]}))
+ if(!early&&!problem?.control&&data.length>650){
+  const preview=await CatalogJobs.plan(idea,{matches:[]},filter,inspection,ctrl.signal,null,true)
+  if(!current())return
+  showEarly(preview,current,start)
+ }
+ const result=await model
  if(!current())return
  activeSemantic=result
  const plan=await CatalogJobs.plan(idea,result,filter,inspection,ctrl.signal)
  if(!current())return
- projectPlan=plan;found=makeRows(plan)
+ projectPlan=StudioGuide.refine(plan,idea,account.ratings,state,stack);found=makeRows(plan)
  analysisState={phase:'done',title:'Your project plan',duration:performance.now()-start}
  paint()
  await fillGaps(ctrl)
  if(!current())return
+ checkSources(plan,idea,ctrl)
  if(!plan.solution&&!found.length&&filter==='both'&&goal!==confirmedGoal&&!plan.need.length){
  lastGoal=''
  analysisState=null
@@ -390,7 +491,8 @@ async function analyzeIdea(){
  }
  }catch(e){
  if(!current())return
- const plan=makePlan(idea,data,{matches:[]},filter,account.ratings||{},inspection)
+ const problem=!inspection&&practicalIntent(idea)
+ const plan=problem?solutionPlan(problem,data,filter):makePlan(idea,data,{matches:[]},filter,account.ratings||{},inspection)
  projectPlan=plan;found=makeRows(plan);analysisState={phase:'done',offline:true};paint();await fillGaps(ctrl)
  }finally{if(analysisCtrl===ctrl)analysisCtrl=null}
 }
@@ -401,7 +503,7 @@ function stageCard(n,i){
  const extra=detail&&detail!==n.why?'<div class="minor source">'+esc(detail)+'</div>':''
  return `<div class="toolrow"><div class="toolinfo"><span class="kind">${d.t===1?'Skill':'Repository'}</span> ${btn(label,'read:'+d.key,'link')}<div class="minor">${esc(d.t===1?d.repo:'Read the README in Skillon')}${d.installed?' · Installed':''}</div>${extra}</div><div class="toolActions">${btn('Download ZIP','download:'+d.key)}${d.t===1?btn('Copy prompt','prompt:'+d.key,'link'):''}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}</div></div>`
  }).join('')
- return `<div class="stage"><div class="num">${String(i+1).padStart(2,'0')}</div><div class="stageBody"><h3>${esc(n.label)}</h3><p>${esc(n.why)}</p>${n.evidence?'<div class="contextLine">'+esc(n.evidence)+'</div>':''}${stageContext(n)?'<div class="contextLine">'+esc(stageContext(n))+'</div>':''}<div class="first"><b>First step</b> ${esc(n.how)}</div>${resources||box('No matching resource found in this catalog.')}</div></div>`
+ return `<div class="stage"><div class="num">${String(i+1).padStart(2,'0')}</div><div class="stageBody"><h3>${esc(n.label)}</h3><p>${esc(n.why)}</p><div class="contextLine" data-evidence="${projectPlan?.need.indexOf(n)??-1}" ${n.evidence?"":"hidden"}>${esc(n.evidence)}</div>${stageContext(n)?'<div class="contextLine">'+esc(stageContext(n))+'</div>':''}<div class="first"><b>First step</b> ${esc(n.how)}</div>${resources||box('No matching resource found in this catalog.')}</div></div>`
 }
 function planHTML(){
  const list=projectPlan.need
@@ -556,7 +658,9 @@ $p.onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('answer')){e.pr
 document.addEventListener('focusin',e=>{if(e.target.id==='goal')CatalogJobs.warm()})
 function projectQuestions(input){
  const problem=practicalIntent(input)
- if(problem)return problem.questions
+ const targeted=taskQuestions(input,problem)
+ if(problem)return targeted.length?targeted:problem.questions
+ if(targeted.length)return targeted
  const s=input.toLowerCase().trim()
  const terms=interpret(s).main.filter(w=>!/^([23]d|making|nice|cool|awesome|modern|advanced|professional|smart|powerful|business|company|startup|client|friends|college|school|everyone|website|web|mobile|android|ios|desktop|ai|powered|saas|dashboard|game|automation|automate|bot|chatbot|assistant|management|design|development|developing|something|anything|stuff|better|improve|great|useful|product|service|solution|website|different|unique|really|very|awesome|innovative|productivity|professional|digital|online|businesses|better|improving|react|python|javascript|flutter|code|coding|nextjs|nodejs|tech|technology)$/.test(w))
  const has=re=>re.test(s)
@@ -604,7 +708,7 @@ action('plan',()=>{
  lastGoal=goal||'Project recommendations'
  goal=lastGoal
  $('goal').value=goal
- original=(goal==='Project recommendations'?'':goal)+' '+projectWords.join(' ')
+ original=normalizeBrief(goal==='Project recommendations'?'':goal)+' '+projectWords.join(' ')
  stopAI();analysisState=null;resetPlan()
  found=[]
  const questions=inspection&&projectWords.some(t=>/HTML website|FastAPI|API endpoints|Game|Dashboard|Booking|Shopping cart|React|Django|Flask|Website|Excel|Login/.test(t))?[]:projectQuestions(original)
@@ -618,7 +722,7 @@ action('plan',()=>{
  const ctrl=analysisCtrl=new AbortController()
  CatalogJobs.plan(original,{matches:[]},filter,null,ctrl.signal).then(plan=>{
  if(ctrl.signal.aborted)return
- projectPlan=plan;found=makeRows(plan);analysisState={phase:'done'};paint();fillGaps(ctrl)
+ projectPlan=StudioGuide.refine(plan,original,account.ratings,state,stack);found=makeRows(plan);analysisState={phase:'done'};paint();fillGaps(ctrl).then(()=>checkSources(plan,original,ctrl))
  });return
  }
  if(!assist)for(const t of [1,2])if(filter==='both'||+filter===t)found.push(...recommend(original,t,12))
@@ -672,7 +776,7 @@ action('remote',async()=>{
 action('roadmap',()=>{
  const lines=[projectPlan.solution?'# Tools to try':'# Project plan',lastGoal,...projectPlan.assumptions,'']
  for(const n of projectPlan.need){
-  lines.push('## '+(n.optional?'Optional · ':'')+n.label,n.why,stageContext(n),'- [ ] '+n.how)
+  lines.push('## '+(n.optional?'Optional · ':'')+n.label,n.why,n.evidence||'',stageContext(n),'- [ ] '+n.how)
   for(const d of n.items)lines.push('- [ ] Review '+d.name+' https://github.com/'+d.repo+(d.t===1?'/tree/'+d.rev+'/'+(d.prefix||''):''))
   lines.push(n.items.length?'- [ ] Verify '+n.label+' on a sample and record the result.':'- [ ] Find and validate a suitable tool.','')
  }

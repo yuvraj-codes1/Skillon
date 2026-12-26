@@ -184,8 +184,10 @@ function seed({reset,rows}){
   }
  }
 }
-async function studio({channel='plan',count,main,expanded,excluded,hints,kind}){
+async function studio({channel='plan',count,main,expanded,excluded,hints,kind,groups}){
  const rev=++rounds[channel],current=()=>rev===rounds[channel]
+ const tasks=groups?.length?taskPool(groups,kind):null
+ if(tasks)for(const d of activeRows)tasks.visit(d,true)
  const best=[[],[],[]],named=[],local=new Set(),freq=new Map()
  for(const w of [...main,...expanded]){
   const list=postings.get(w)||[]
@@ -222,6 +224,7 @@ async function studio({channel='plan',count,main,expanded,excluded,hints,kind}){
   const m=await index(count)
   await scan(m,d=>{
    for(const w of labels(d))if(freq.has(w))freq.set(w,freq.get(w)+1)
+   tasks?.visit(d,false)
    consider(d,false)
   },current)
  }
@@ -234,30 +237,44 @@ async function studio({channel='plan',count,main,expanded,excluded,hints,kind}){
   item.rank+=boost*2
   item.score=Math.min(.98,item.score+boost*.085)
  }
- return named.concat(...best.map(list=>list.sort(compareRank).slice(0,80))).map(x=>x.local?{...x,d:{key:x.d.key}}:x)
+ return named.concat(...best.map(list=>list.sort(compareRank).slice(0,80))).map(x=>x.local?{...x,d:{key:x.d.key}}:x).concat(tasks?.results()||[])
 }
 // Shortlist on the worker so scanning descriptions never blocks the input field.
 const taskCache=new WeakMap()
-async function solve({terms,count,kind}){
- const rev=++rounds.plan,active=()=>rev===rounds.plan
- const pool=[]
+function taskPool(groups,kind){
+ const pools=groups.map(()=>[[],[],[]])
  function visit(d,local){
-  if(kind==='1'?d.t!==1:d.t!==2)return
+  if(kind!=='both'&&+kind!==d.t)return
   let words=taskCache.get(d)
   if(!words){
-   words=new Set(taskTokens([d.name,d.repo,d.summary,d.desc,d.capabilities,...(d.topics||[])].join(' ')))
+   const fields=d.t===1?[d.name,d.slug,d.summary||d.desc]:[d.name,d.repo,d.summary,d.desc,d.capabilities,...(d.topics||[])]
+   words=new Set(taskTokens(fields.join(' ')))
    taskCache.set(d,words)
   }
-  let hits=0
-  for(const t of terms)if(words.has(t))hits++
-  if(!hits||hits===1&&terms.length>1&&!terms.includes(d.name.toLowerCase())&&!d.instructions)return
-  pool.push({d:local?{key:d.key}:d,local,score:hits*10+Number(!!d.instructions)*3+Math.log10(1+(d.stars||0))})
-  if(pool.length>=400){pool.sort((a,b)=>b.score-a.score);pool.length=200}
+  for(let i=0;i<groups.length;i++){
+   const terms=groups[i],pool=pools[i][d.t]
+   let hits=0
+   for(const t of terms)if(words.has(t))hits++
+   if(!hits||hits===1&&terms.length>1&&!terms.includes(d.name.toLowerCase())&&!d.instructions)continue
+   pool.push({d:local?{key:d.key}:d,local,task:true,score:hits*10+Number(!!d.instructions)*3+Math.log10(1+(d.stars||0))})
+   if(pool.length>=240){pool.sort(compare);pool.length=120}
+  }
  }
+ function compare(a,b){return b.score-a.score||a.d.key.localeCompare(b.d.key)}
+ function results(){
+  const unique=new Map()
+  for(const pool of pools.flat())for(const x of pool.sort(compare).slice(0,groups.length===1?160:64))unique.set(x.d.key,x)
+  return [...unique.values()]
+ }
+ return {visit,results}
+}
+async function solve({terms,groups=[terms],count,kind}){
+ const rev=++rounds.plan,active=()=>rev===rounds.plan
+ const {visit,results}=taskPool(groups,kind)
  for(const d of activeRows)visit(d,true)
  if(count)await scan(await index(count),d=>visit(d,false),active)
  if(!active())throw Error('Superseded')
- return pool.sort((a,b)=>b.score-a.score||a.d.key.localeCompare(b.d.key)).slice(0,160)
+ return results()
 }
 
 // The archived catalog stores sorted 12-byte fingerprints of every alias.

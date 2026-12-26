@@ -95,7 +95,7 @@ const GitHubMatch=(()=>{
    if(required&&!evidence.has(required)||[...problem.excluded].some(w=>evidence.has(w)))return
    if(direct.length<Math.min(2,specific.length)&&!(required&&hits.includes(required)))return
    if(!hits.length&&direct.length<2&&!required)return
-   if(specific.some(w=>/^(pdf|png|svg|mp4|csv|xlsx|android|ios|windows|linux)$/.test(w)&&!direct.includes(w)))return
+   if(specific.some(w=>/^(duplicate|background|lossless|password|noise|pdf|png|svg|mp4|csv|xlsx|android|ios|windows|linux)$/.test(w)&&!direct.includes(w)))return
    best.push({skill:{...skill,desc:description,summary:description},score:score+direct.length*4+Number(skill.slug===focus.replaceAll(' ','-'))*5})
   }))
   limit.throwIfAborted()

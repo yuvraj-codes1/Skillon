@@ -128,7 +128,13 @@ const CatalogJobs=(()=>{
   const local=data.filter(d=>!CatalogPages.remote.has(d))
   const ratings=account.ratings||{}
   const problem=!inspection&&!relatedMatches&&practicalIntent(idea)
-  const fallback=()=>problem?solutionPlan(problem,local,kind):makePlan(idea,local,result,kind,ratings,inspection)
+  const groups=relatedMatches?[]:taskGroups(idea,problem)
+  const complete=(rows,semantic)=>{
+   const plan=problem?solutionPlan(problem,rows,kind):makePlan(idea,rows,semantic,kind,ratings,inspection)
+   if(!relatedMatches)expandPlan(plan,idea,problem,groups,rows,kind)
+   return plan
+  }
+  const fallback=()=>complete(local,result)
   if(problem?.control||!local.length||signal.aborted)return fallback()
   const {main,expanded,excluded}=interpret(idea)
   try{
@@ -151,30 +157,17 @@ const CatalogJobs=(()=>{
    const related=new Set([...expanded.keys(),...[...neighbors].filter(([,v])=>v>1.5).map(([w])=>w)])
    await job
    if(signal.aborted)return fallback()
-   const found=problem?await run('solve',{terms:problem.terms,count,kind}):await run('studio',{channel:relatedMatches?'search':'plan',count,kind,hints,main:new Set(main),expanded:related,excluded})
+   const found=problem?await run('solve',{terms:problem.terms,groups,count,kind}):await run('studio',{channel:relatedMatches?'search':'plan',count,kind,groups,hints,main:new Set(main),expanded:related,excluded})
    if(signal.aborted)return fallback()
    for(const x of found){
     x.d=x.local?lookup.get(x.d.key):CatalogPages.remember(x.d)
-    if(x.d)picks.add(x.d)
+    if(x.d&&!x.task)picks.add(x.d)
    }
-   if(problem)return solutionPlan(problem,[...picks],kind)
+   if(problem)return complete(found.map(x=>x.d).filter(Boolean),result)
    if(relatedMatches)relatedMatches.push(...found.filter(x=>x.d&&x.direct))
-   const scores=found.filter(x=>x.d).map(x=>[x.d.key,x.score])
+   const scores=found.filter(x=>x.d&&!x.task).map(x=>[x.d.key,x.score])
    const plan=makePlan(idea,[...picks],{matches:[...(result.matches||[]),scores]},kind,ratings,inspection)
-   // Find reference implementations by description for unfamiliar domains.
-   if(!relatedMatches&&kind!=='1'&&!plan.need.some(n=>n.items.some(d=>d.t===2))){
-    const parsed=studioIntent(idea)
-    const terms=taskTokens(parsed.text).filter(w=>!/^(website|dashboard|bot|api|cli|site|game|web|design|features?|project|data|development|online|mobile|android|windows|ios|linux|python|javascript|typescript|react)$/.test(w)).slice(0,24)
-    if(terms.length>=2&&!signal.aborted){
-     const extra=await run('solve',{terms,count,kind:'2'}).catch(()=>[])
-     const rows=extra.map(x=>x.local?lookup.get(x.d.key):CatalogPages.remember(x.d)).filter(Boolean)
-     const matches=solutionPlan({...parsed,terms,reference:true,raw:idea.toLowerCase()},rows,'2')
-     for(const n of matches.need.slice(0,2)){
-      const d=n.items[0]
-      plan.need.push({...n,optional:plan.need.some(step=>step.items.length),label:'Reference project · '+d.name,how:'Open the README and run the smallest documented example with sample data. Check the license before reusing code.'})
-     }
-    }
-   }
+   if(!relatedMatches)expandPlan(plan,idea,null,groups,found.map(x=>x.d).filter(Boolean),kind)
    return plan
   }catch{
    if(!signal.aborted)githubStatus='Archive temporarily unavailable. Using local matches.'

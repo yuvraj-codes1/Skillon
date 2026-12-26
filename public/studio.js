@@ -36,26 +36,30 @@ function studioIntent(input){
 const taskWords=new Map()
 for(const group of [
  'transfer send sending share sharing transferring airdrop', 'sync synchronize synchronise syncing synchronization',
- 'compress shrink smaller compressing compression compressor', 'merge combine merging join',
+ 'compress shrink smaller compressing compression compressor',
  'convert converting converter conversion', 'transcribe transcribing transcription transcriber',
  'record recording recorder capture', 'control controlling', 'mirror mirroring cast',
- 'resize resizing resizer', 'remove removing strip', 'background backgrounds',
+ 'resize resizing resizer', 'background backgrounds',
  'photo photos image images pictures picture jpeg jpg', 'screen display',
  'file files', 'video videos', 'alert alerts notification notifications',
- 'backup backups', 'recipe recipes', 'scan scanner scanning', 'barcode barcodes',
+ 'recipe recipes', 'scan scanner scanning', 'barcode barcodes',
  'detect detection detector detecting','keyboard keyboards','chart charts plotting plot',
- 'interview interviews','subtitle subtitles captions','monitor monitoring','edit editor editing',
+ 'interview interviews','edit editor editing',
  'windows win10 win11','macos mac macbook osx','ios iphone ipad','computer laptop desktop pc',
- 'phone mobile smartphone phones','audio sound','password passwords','duplicate duplicates','ocr scanned','text texts',
- 'pdf pdfs','folder folders','document documents','format formats','expense expenses'
+ 'phone mobile smartphone phones','audio sound','password passwords','ocr scanned','text texts',
+ 'repository repositories repos repo','skill skills','extract extraction extracting extractor','translate translation translating translator',
+ 'rename renaming renamer','organize organise organizing organization',
+ 'merge merger merging combine combining join joining','backup backups backing','folder folders directories directory','subtitle subtitles caption captions','remove remover removal removing strip','duplicate duplicates deduplication deduplicate',
+ 'split splitting splitter','monitor monitoring monitors',
+ 'generate generating generation generator','appointment appointments','book booking bookings','invoice invoices','receipt receipts','forecast forecasting forecasts','schedule scheduling scheduler schedules','track tracker tracking','pdf pdfs','document documents','format formats','expense expenses'
 ]){
  const [root,...rest]=group.split(' ')
  for(const w of [root,...rest])taskWords.set(w,root)
 }
 function taskTokens(s){
- return [...new Set((String(s).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)||[])
+ return [...new Set((String(s).toLowerCase().replace(/\bdeduplicat(?:e|ing)\b/g,'remove duplicate').match(/[\p{L}\p{N}]{2,}/gu)||[])
  .filter(w=>!stop.has(w)||taskWords.has(w)).map(w=>taskWords.get(w)||w)
- .filter(w=>!/^(?:how|want|looking|help|software|free|apps|program|open|source|please|really|solve|problem|easy|fast|github|need|recommend|suggest|someone|possible|work|works|anything|something|able|existing|best|would|can|could|should|one|way|there|between|another|without|instead|like|while|having|every|from|where|using|repo|tool|make|making|built|build|building|system|available|have|simple|use|used|also|just|any|that|with|into|then|does|find|about|this|when|them|than|through|because|which|really|getting|their|these|both|other|connecting|connect|device|devices|local|offline|internet|only|same|but|computer|phone)$/.test(w)))]
+ .filter(w=>!/^(?:how|want|looking|tools|computers|agent|then|plus|finally|first|help|software|free|apps|program|open|source|please|really|solve|problem|easy|fast|github|need|recommend|suggest|someone|possible|work|works|anything|something|able|existing|best|would|can|could|should|one|way|there|between|another|without|instead|like|while|having|every|from|where|using|repo|repository|skill|tool|make|making|built|build|building|system|available|have|simple|use|used|also|just|any|that|with|into|then|does|find|about|this|when|them|than|through|because|which|really|getting|their|these|both|other|connecting|connect|device|devices|local|offline|internet|only|same|but|computer|phone)$/.test(w)))]
 }
 function practicalIntent(input){
  const {text,excluded}=studioIntent(input)
@@ -64,8 +68,8 @@ function practicalIntent(input){
  const phone=/\b(mobile|phone|android|iphone|ipad|ios|smartphone|tablet)\b/.test(s)
  const inputDevice=/\b(keyboard|mouse|trackpad)\b/.test(s)
  const control=phone&&inputDevice&&/\b(pc|laptop|computer|desktop|macbook|play|control|connect)\b/.test(s)&&!/\b(?:use|turn|using) (?:my |the )?(?:mobile|phone|android|iphone) (?:as|into)\b/.test(s)
- const explicit=/\b(how (?:do|can|to)|is there|looking for|i (?:want|need|would like) to|i need (?:a|an)|find (?:me )?(?:a|an)|help me|recommend|solve|unable to|cannot|can.t|not working|existing (?:tool|repo|app))\b/.test(s)
- const task=/\b(transfer|sync|send|record|share|compress|merge|split|convert|resize|remove|restore|control|mirror|recover|connect|backup|back up|transcribe|organize|copy|extract|edit|translate|cast|manage|detect|move|monitor|clean|rename|block|reduce|capture)\b/.test(s)
+ const explicit=/\b(how (?:do|can|to)|is there|looking for|i (?:want|need|would like) to|i (?:need|want) (?:a|an|software|tools?|repos?|repositories)|find (?:me )?(?:a|an|tools?|repos?|repositories|skills?)|help me|recommend|solve|unable to|cannot|can.t|not working|existing (?:tool|repo|app))\b/.test(s)
+ const task=/\b(deduplicate|transfer|sync|send|record|share|compress|merge|split|convert|resize|remove|restore|control|mirror|recover|connect|backup|back up|transcribe|organize|copy|extract|edit|translate|cast|manage|detect|move|monitor|clean|rename|block|reduce|capture)\b/.test(s)
  const create=/\b(build|develop|implement|coding|create|make|making|design|write|integrate|developing|building|debug|api|sdk|cli|script|my project|working on)\b/.test(s)
  if(!control&&!explicit&&/\b(bot|dashboard|game|app|website|platform|api|project|pipeline|application|cli|service)\b/.test(s))return null
  if(!control&&(create&&!/\b(existing|ready to use)\b/.test(s)||!explicit&&!task))return null
@@ -81,6 +85,26 @@ function practicalIntent(input){
  }else if(!terms.length||terms.length===1&&!task)questions.push(['What do you need the tool to do?', 'For example, merge PDF files without uploading them'])
  else if(phone&&!android&&!apple)questions.push(['Which phone do you use?', 'Android or iPhone'])
  return {raw:input.toLowerCase(),s,terms,questions,control,android,apple,excluded,losslessPng}
+}
+
+// Keep the full request and independently searchable parts. Never split formats
+// from a single conversion or drop exclusions when evaluating smaller tasks.
+function taskGroups(input,problem){
+ const text=studioIntent(input).text
+ const clean=s=>taskTokens(s).filter(w=>!/^(app|application|dashboard|website|site|web|platform|project|features?|including|develop|developing|create|creating|provide|support|allows?|users?|first|finally|plus|add|include|includes|must|need|tools|agent|different)$/.test(w))
+ const full=problem?problem.terms:clean(text).slice(0,40)
+ const groups=full.length?[full]:[]
+ if(problem?.control||problem?.losslessPng)return groups
+ const parts=text.split(/[,;\n]+|\s+(?:and then|and|then|plus|with|including|that can|that will|followed by|as well as)\s+/i)
+ const platforms=full.filter(w=>/^(windows|macos|linux|ubuntu|ios|android)$/.test(w))
+ for(const part of parts){
+  const words=clean(part).filter(w=>!platforms.includes(w))
+  if(words.length<2||words.every(w=>/^(file|data|user|project|mobile|online|game|free|simple|custom|code|service|management|python|javascript|react)$/.test(w)))continue
+  const group=[...words.slice(0,18),...platforms]
+  if(!groups.some(g=>g.length===group.length&&g.every(w=>group.includes(w))))groups.push(group)
+  if(groups.length===7)break
+ }
+ return groups
 }
 
 const families=[
@@ -247,13 +271,19 @@ async function fillGaps(ctrl){
  const gaps=words.filter(w=>!covered.has(w))
  const required=tokens(goal.match(/\b(?:using|built with|based on|integrate with)\s+([\w.+-]+)/i)?.[1]||'')
  const toolGap=required.find(w=>gaps.includes(w))
- const unmatched=!!toolGap||!found.length||gaps.length===words.length||projectPlan?.need.some(n=>!n.optional&&!n.items.length)
+ // Search one uncovered step using only keywords cleared for public search.
+ const localTerms=new Set(taskTokens([...covered].join(' ')))
+ const step=!toolGap&&!inspection&&found.length&&taskGroups(goal,practicalIntent(goal)).slice(1).find(group=>group.filter(w=>!localTerms.has(w)).length>=2)
+ const stepWords=step?words.filter(w=>taskTokens(w).some(t=>step.includes(t))):[]
+ const missingStep=stepWords.length>=2
+ const unmatched=missingStep||!!toolGap||!found.length||gaps.length===words.length||projectPlan?.need.some(n=>!n.optional&&!n.items.length)
  const explicitSkill=/\b(?:agent skills?|skill\.md|skills? for|claude skills?|codex skills?)\b/i.test(goal)
  const kinds=filter==='both'?(projectPlan?.solution&&!explicitSkill&&found.length?[2]:[2,1]):[+filter]
  const missing=kinds.filter(t=>unmatched||!found.some(x=>x.d.t===t))
  if(!missing.length)return
- const chosen=toolGap?[toolGap,...words.filter(w=>w!==toolGap)]:projectPlan?.solution||gaps.length<2?words:unmatched?gaps:words
+ const chosen=missingStep?stepWords:toolGap?[toolGap,...words.filter(w=>w!==toolGap)]:projectPlan?.solution||gaps.length<2?words:unmatched?gaps:words
  const problem=projectPlan?.solution?practicalIntent(original):null
+ if(problem&&missingStep)problem.terms=step
  const spec=problem||{...studioIntent(original),raw:original.toLowerCase(),terms:taskTokens(chosen.join(' ')),reference:true}
  if(!spec.terms.length||!GitHubMatch.queries(chosen).length)return
  const current=()=>!ctrl.signal.aborted&&round===requestId&&autoGithub
@@ -368,17 +398,19 @@ function stageCard(n,i){
  const resources=n.items.map(d=>{
  const label=d.t===1?d.name:d.repo
  const detail=d.summary||(d.t===2?d.desc:'')
- const extra=detail?'<div class="minor source">'+esc(detail)+'</div>':''
+ const extra=detail&&detail!==n.why?'<div class="minor source">'+esc(detail)+'</div>':''
  return `<div class="toolrow"><div class="toolinfo"><span class="kind">${d.t===1?'Skill':'Repository'}</span> ${btn(label,'read:'+d.key,'link')}<div class="minor">${esc(d.t===1?d.repo:'Read the README in Skillon')}${d.installed?' · Installed':''}</div>${extra}</div><div class="toolActions">${btn('Download ZIP','download:'+d.key)}${d.t===1?btn('Copy prompt','prompt:'+d.key,'link'):''}${stack.includes(d.key)?btn('In stack ✓','goto:5'):btn('+ Stack','add:'+d.key)}</div></div>`
  }).join('')
- return `<div class="stage"><div class="num">${String(i+1).padStart(2,'0')}</div><div class="stageBody"><h3>${esc(n.label)}</h3><p>${esc(n.why)}</p>${stageContext(n)?'<div class="contextLine">'+esc(stageContext(n))+'</div>':''}<div class="first"><b>First step</b> ${esc(n.how)}</div>${resources||box('No matching resource found in this catalog.')}</div></div>`
+ return `<div class="stage"><div class="num">${String(i+1).padStart(2,'0')}</div><div class="stageBody"><h3>${esc(n.label)}</h3><p>${esc(n.why)}</p>${n.evidence?'<div class="contextLine">'+esc(n.evidence)+'</div>':''}${stageContext(n)?'<div class="contextLine">'+esc(stageContext(n))+'</div>':''}<div class="first"><b>First step</b> ${esc(n.how)}</div>${resources||box('No matching resource found in this catalog.')}</div></div>`
 }
 function planHTML(){
  const list=projectPlan.need
  if(projectPlan.solution){
   const help=projectPlan.assumptions.map(s=>'<p>'+esc(s)+'</p>').join('')
   const actions=list.length?btn('Copy steps','share')+btn('Save checklist','roadmap'):''
-  return '<div class="planHeader"><div class="row summary"><h2>'+(list.length?'Tools to try':'No reliable match yet')+'</h2>'+actions+'</div>'+help+'</div>'+list.map(stageCard).join('')
+  const repos=list.filter(n=>n.items[0]?.t===2),skills=list.filter(n=>n.items[0]?.t===1)
+  const section=(rows,offset)=>rows.slice(0,3).map((n,i)=>stageCard(n,i+offset)).join('')+(rows.length>3?'<details><summary>Compare '+(rows.length-3)+' more matches</summary>'+rows.slice(3).map((n,i)=>stageCard(n,i+offset+3)).join('')+'</details>':'')
+  return '<div class="planHeader"><div class="row summary"><h2>'+(list.length?'Tools to try':'No reliable match yet')+'</h2>'+actions+'</div>'+help+'</div>'+section(repos,0)+(skills.length?'<h2>Agent skills</h2>'+section(skills,repos.length):'')
  }
  const core=list.filter(n=>!n.optional),extras=list.filter(n=>n.optional)
  const count=found.filter(x=>x.d.t===1).length,repoCount=found.length-count
@@ -653,7 +685,7 @@ action('roadmap',()=>{
 async function copyPlan(){
  const lines=[lastGoal,...(inspection?[projectWords.join(', ')]:[]),...projectPlan.assumptions,'']
  for(const item of projectPlan.need){
- lines.push((item.optional?'Optional · ':'')+item.label,item.why,stageContext(item),item.how)
+ lines.push((item.optional?'Optional · ':'')+item.label,item.why,item.evidence||'',stageContext(item),item.how)
  for(const d of item.items)lines.push((d.t===1?d.name:d.repo)+' — https://github.com/'+d.repo+(d.t===1?'/blob/'+d.rev+'/'+d.prefix.split('/').map(encodeURIComponent).join('/')+'SKILL.md':''))
  lines.push('')
  }

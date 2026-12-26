@@ -75,3 +75,41 @@ test('detailed lossless PNG optimization keeps format and losslessness as requir
  assert(!(solve(brief+' without oxipng',rows).need.some(n=>n.items[0].key==='oxipng/oxipng')))
  assert.equal(solve('I need to compress WebP files',rows).need.length,0)
 })
+
+const row=(key,desc,t=2)=>({key,name:key,repo:'demo/'+key,desc,t,stars:1})
+function multi(q,rows,kind='both'){
+ const problem=ctx.practicalIntent(q)
+ const plan=problem?ctx.solutionPlan(problem,rows,kind):ctx.makePlan(q,rows,{},kind)
+ ctx.expandPlan(plan,q,problem,ctx.taskGroups(q,problem),rows,kind)
+ return plan.need.flatMap(n=>Array.from(n.items,d=>d.key))
+}
+test('action and object constraints outrank popular wrong solutions',()=>{
+ const rows=[row('clean','Remove duplicate photos on Windows'),row('wrong','Remove photo backgrounds on Windows'),row('mac','Remove duplicate photos for Mac')]
+ rows[1].stars=90000
+ assert.deepEqual(Array.from(multi('Remove duplicate photos on Windows',rows)),['clean'])
+})
+test('separate steps retain their own tools, exclusions and agent skills',()=>{
+ const q='Record my screen and transcribe audio without cloud'
+ const rows=[row('rec','Record the screen'),row('speech','Transcribe audio'),row('agent','Audio transcription',1),row('online','Cloud audio transcription'),row('other','Make slides',1)]
+ rows.at(-1).topics=['transcribe','audio']
+ assert.deepEqual(Array.from(multi(q,rows)),['rec','speech','agent'])
+ assert.deepEqual(Array.from(multi(q,rows,'1')),['agent'])
+ assert.deepEqual(Array.from(multi(q,rows,'2')),['rec','speech'])
+})
+test('unfamiliar project components are covered even with a named framework match',()=>{
+ const rows=[row('weather','Weather forecasting'),row('air','Air quality monitoring'),row('bad','Weather forecasts using Firebase')]
+ const result=multi('Build a website with weather forecasting and air quality monitoring without Firebase',rows)
+ assert(result.includes('weather')&&result.includes('air')&&!result.includes('bad'))
+ assert.equal(result.length,new Set(result).size)
+})
+test('alternatives beyond four preserve why and first steps',()=>{
+ const rows=Array.from({length:7},(_,i)=>row('alternative'+i,'Merge subtitles offline'))
+ const result=solve('Merge subtitles offline',rows)
+ assert.equal(result.need.length,7)
+ assert(result.need.every(n=>n.evidence.includes('subtitle')&&n.how&&n.why))
+})
+test('a skill cannot borrow its sibling’s task from the collection description',()=>{
+ const desc='13 Claude Code skills for video production (transcribe / translate / dub / subtitles)'
+ const rows=[row('auditing-paper-trades',desc,1),row('translate-subtitles',desc,1)]
+ assert.deepEqual(Array.from(multi('Translate subtitles offline',rows)),['translate-subtitles'])
+})

@@ -263,10 +263,21 @@ function solutionPlan(problem,rows,kind){
  const actions=topic.filter(w=>/^(transfer|sync|record|compress|merge|split|convert|resize|remove|restore|mirror|backup|transcribe|organize|extract|edit|translate|detect|monitor|rename|ocr|scan)$/.test(w))
  const ranked=[]
  for(const d of rows){
-  if(kind!=='both'&&+kind!==d.t||d.t===1&&kind!=='1')continue
-  const name=[d.name,d.repo,...(d.topics||[])].join(' ').toLowerCase()
-  const desc=[d.summary,d.desc,d.capabilities].join(' ').toLowerCase()
+  if(kind!=='both'&&+kind!==d.t)continue
+  const name=(d.t===1?[d.name,d.slug]:[d.name,d.repo,...(d.topics||[])]).join(' ').toLowerCase()
+  const desc=(d.t===1?[d.summary||d.desc]:[d.summary,d.desc,d.capabilities]).join(' ').toLowerCase()
+  if(/\b(cracked|keygen|warez|repack|acrobat-pro-\w+-pdf-workspace)\b/.test(name+' '+desc))continue
+  // Some archive entries only carry the parent collection's description.
+  if(d.t===1&&!d.summary&&/\b(?:\d+|collection of|set of|bundle of)\b.{0,32}\bskills\b/.test(desc)&&!topic.some(w=>taskTokens(name).includes(w)))continue
   const evidence=new Set(taskTokens(name+' '+desc)),title=new Set(taskTokens(name))
+  // An incidental topic or a mention deep in a long skill description is weak evidence.
+  const lead=new Set(taskTokens([d.name,d.slug,d.capabilities,desc.slice(0,180)].join(' ')))
+  if(d.t===1&&!topic.some(w=>title.has(w))){
+   const intro=taskTokens(desc.slice(0,110))
+   if(topic.filter(w=>intro.includes(w)).length<Math.min(2,topic.length))continue
+  }
+  if(actions.length&&!actions.some(w=>lead.has(w))&&d.instructions)continue
+  if(actions.includes('transcribe')&&!lead.has('transcribe')&&!lead.has('speech')&&!topic.includes('music'))continue
   if([...excluded].some(w=>evidence.has(taskWords.get(w)||w)||tokens(name).includes(w)))continue
   if(/offline|without internet/.test(problem.raw)&&/cloud.only|requires internet|online.only/.test(desc))continue
   const supported=platforms.filter(g=>g.some(w=>evidence.has(w)))
@@ -278,31 +289,88 @@ function solutionPlan(problem,rows,kind){
    else if(!/\blossless\b/.test(desc)||!/\bpng\b/.test(desc))continue
   }
   const hit=topic.filter(w=>evidence.has(w))
-  const named=!problem.reference&&topic.includes(d.name.toLowerCase())
+  const named=!problem.reference&&topic.length===1&&topic.includes(d.name.toLowerCase())
   if(formats.some(w=>!evidence.has(w)&&!name.includes(w)))continue
   if(!named&&topic.length>1&&hit.length<2)continue
   if(problem.reference&&topic.some(w=>/^(unity|godot|unreal|flutter|angular|django|vue|nextjs|rails|laravel|swift|kotlin|rust|spring|fastapi)$/.test(w)&&!evidence.has(w)))continue
-  if(!named&&actions.length&&!actions.some(w=>hit.includes(w)))continue
-  if(!named&&topic.includes('password')&&!hit.includes('password'))continue
+  if(!named&&actions.some(w=>!hit.includes(w)))continue
+  if(!named&&topic.some(w=>/^(duplicate|password|background|noise|lossless|subtitles?|screen|audio|video|photo|invoice|receipt)$/.test(w)&&!hit.includes(w)))continue
   if(!named&&topic.includes('ocr')&&!hit.includes('ocr'))continue
   if(!named&&(hit.length<Math.min(2,topic.length)||!hit.length||hit.length/topic.length<.5))continue
   if(!named&&/\b(awesome|tutorial|examples|course|roadmap|interview.questions)\b/.test(name))continue
-  const score=hit.length*6+hit.filter(w=>title.has(w)).length*1.5+Number(named)*8+
+  const offline=/offline|without internet/.test(problem.raw)&&/\boffline\b|without internet/i.test(desc+' '+name)
+  const score=hit.filter(w=>lead.has(w)).length*2+Number(offline)*4+hit.length*6+hit.filter(w=>title.has(w)).length*1.5+Number(named)*8+
    Math.min(2,Math.log10(1+(d.stars||0))*.4)+wanted.filter(g=>supported.includes(g)).length*2+
    (d.instructions?6:0)-(/\b(sdk|framework|library|wrapper|plugin)\b/.test(name+' '+desc)?4:0)
-  ranked.push({d,score,hit})
+  ranked.push({d,score,hit,offline,platformGap:wanted.some(g=>!supported.includes(g))})
  }
  ranked.sort((a,b)=>b.score-a.score||a.d.key.localeCompare(b.d.key))
  const seen=new Set()
- for(const {d,score,hit} of ranked){
-  if(plan.need.length===4||score<ranked[0].score*.79)break
+ const best=new Map(),names=new Set()
+ for(const {d,score,hit,offline,platformGap} of ranked){
+  if(!best.has(d.t))best.set(d.t,score)
+  if(score<best.get(d.t)*.68)continue
+  const name=d.t+' '+(d.slug||d.repo.split('/').pop()).toLowerCase()
+  if(names.has(name))continue
+  names.add(name)
+  if(plan.need.filter(n=>n.items[0].t===d.t).length>=10)continue
   const id=resourceId(d)
   if(seen.has(id))continue
   seen.add(id)
-  add(d,d.name,d.capabilities||'Matches '+hit.join(', ')+'. '+(d.summary||d.desc||'').slice(0,210),
-    d.instructions||'Open the README and check the supported platforms and installation section. Try the documented example on a copy of your data before using the tool on the originals.')
+  const subject=hit.join(' · ')
+  const check=topic.filter(w=>!hit.includes(w))
+  if(platformGap)check.push('platform support')
+  if(/offline|without internet/.test(problem.raw)&&!offline)check.push('offline use')
+  add(d,d.name,d.capabilities||(d.summary||d.desc||'').slice(0,250)||'The catalog title or topics match your request.',
+    d.instructions||(d.t===1?'Review SKILL.md and its required permissions. Give your agent a small example for '+subject+' and check the result before using real data.':'Check the README for installation and a '+subject+' example. Test it with sample data before using the original.'))
+  const stage=plan.need.at(-1)
+  stage.evidence='Matched '+subject+(offline?' · offline':'')+(check.length?' · Confirm in the docs: '+check.join(', '):'')
  }
  if(!plan.need.length)plan.assumptions.push('No close match in the current catalog. Add the device, input format or exact error to narrow the search.')
  else if(wanted.length||/offline/.test(problem.raw))plan.assumptions.push('Check the project documentation for your OS version and connection requirements before installing.')
  return plan
+}
+
+// Rank whole-task matches first, then give each distinct subtask its own shortlist.
+function expandPlan(plan,idea,problem,groups,rows,kind){
+ if(problem?.control)return
+ const seen=new Set(plan.need.flatMap(n=>n.items.map(resourceId)))
+ const parsed=problem||{...studioIntent(idea),raw:idea.toLowerCase(),reference:true}
+ const constraints=taskTokens(parsed.text||parsed.s).filter(w=>/^(unity|godot|unreal|flutter|angular|django|vue|nextjs|rails|laravel|swift|kotlin|rust|spring|fastapi)$/.test(w))
+ const extra=[]
+ for(let i=problem?1:0;i<groups.length;i++){
+  const terms=groups[i]
+  if(terms.length<2)continue
+  const candidates=solutionPlan({...parsed,terms:[...new Set([...terms,...constraints])]},rows,kind)
+  const counts=[0,0,0]
+  for(const stage of candidates.need){
+   const d=stage.items[0],id=resourceId(d)
+   if(seen.has(id)||counts[d.t]>=(i===0?5:3))continue
+   seen.add(id)
+   counts[d.t]++
+   stage.optional=!!plan.need.length||counts[d.t]>1
+   stage.order=counts[d.t]
+   stage.label=(d.t===1?'Agent skill':problem?'For this step':'Reference project')+' · '+d.name
+   extra.push(stage)
+  }
+ }
+ if(extra.length){
+  if(problem&&!plan.need.length){
+   plan.assumptions=plan.assumptions.filter(s=>!s.startsWith('No close match'))
+   plan.assumptions.push('These tools cover separate parts of your request. Check the output of each step before passing it to the next.')
+  }
+  extra.sort((a,b)=>a.order-b.order)
+  plan.need.push(...extra)
+ }
+ if(problem){
+  plan.need.sort((a,b)=>Number(a.items[0].t===1)-Number(b.items[0].t===1))
+  if(plan.need.length)plan.need[0].optional=false
+ }
+ const requested=groups[0]||[]
+ for(const n of plan.need){
+  if(n.evidence)continue
+  const words=new Set(taskTokens(n.items.map(d=>[d.name,d.summary,d.desc,...(d.topics||[])].join(' ')).join(' ')))
+  const hits=requested.filter(w=>words.has(w))
+  if(hits.length)n.evidence='Matched '+hits.join(' · ')
+ }
 }
